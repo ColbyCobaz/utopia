@@ -28,6 +28,11 @@ const UNDER := Vector2i(1, 3)
 const NEST := Vector2i(3, 1)
 const EDGE := Vector2i(4, 1)
 const TEST_ROOM := Vector2i(0, 0)   # not joined to anything: the pause menu takes you there
+const PUZZLE_ROOM := Vector2i(0, 1) # nor is this: puzzles about stepping through portals
+const SMASH_ROOM := Vector2i(0, 2)  # and this: becoming the ball yourself
+const TESTS: Array[Vector2i] = [TEST_ROOM, PUZZLE_ROOM, SMASH_ROOM]
+const KILN := Vector2i(5, 2)        # west of the Hall: where you learn to throw it all at once
+const CLOISTER := Vector2i(5, 3)    # west of the Undergrowth: where you learn to go through
 const START_ROOM := GATE
 const START_POS := Vector2i(120, 300)
 # Where each room is in the world (left, top) and how big it is (width, height).
@@ -40,19 +45,26 @@ const PLACES := {
 	UNDER: Rect2i(560, 980, 900, 470),
 	NEST: Rect2i(1460, 1174, 520, 280),
 	EDGE: Rect2i(1980, 1110, 560, 340),
-	TEST_ROOM: Rect2i(0, 0, 320, 180)}
+	KILN: Rect2i(0, 500, 480, 480),
+	CLOISTER: Rect2i(0, 980, 560, 470),
+	TEST_ROOM: Rect2i(0, 0, 320, 180), PUZZLE_ROOM: Rect2i(1180, 60, 2010, 324),
+	SMASH_ROOM: Rect2i(1960, 386, 580, 244)}
 const ON_MAP := Rect2i(0, 0, 2540, 1454)         # the part of the world the big map shows
-const TEST_ON_MAP := Rect2i(0, 1200, 320, 180)   # the test room isn't really anywhere
+const TEST_ON_MAP := Rect2i(1300, 330, 320, 180)   # the test room isn't really anywhere
 const NAMES := {GATE: "The Gate", HALL: "The Hall of Hands", WELLS: "The Wells", SHRINE: "The Shrine",
-	UNDER: "The Undergrowth", NEST: "The Nest", EDGE: "The Edge", TEST_ROOM: "Glass Room"}
+	UNDER: "The Undergrowth", NEST: "The Nest", EDGE: "The Edge", KILN: "The Kiln", CLOISTER: "The Cloister", TEST_ROOM: "Glass Room", PUZZLE_ROOM: "Portal Puzzles",
+	SMASH_ROOM: "Charged Launch"}
 const TEST_POS := Vector2i(52, 106)
 # Where teleporting drops you in each one.
 const ARRIVE := {GATE: START_POS, HALL: Vector2i(214, 300), WELLS: Vector2i(8, 340), SHRINE: Vector2i(10, 104),
-	UNDER: Vector2i(296, 100), NEST: Vector2i(4, 114), EDGE: Vector2i(8, 154), TEST_ROOM: TEST_POS}
+	UNDER: Vector2i(296, 100), NEST: Vector2i(4, 114), EDGE: Vector2i(8, 154), KILN: Vector2i(464, 406), CLOISTER: Vector2i(540, 316), TEST_ROOM: TEST_POS,
+	PUZZLE_ROOM: Vector2i(30, 156), SMASH_ROOM: Vector2i(92, 156)}
 # The rest spots: how far across the room, and the floor they stand on.
 const RESTS := {HALL: Vector2i(303, 464), WELLS: Vector2i(628, 360), SHRINE: Vector2i(46, 122),
 	UNDER: Vector2i(236, 200)}
-const NEEDS_STICKY: Array[Vector2i] = [UNDER, NEST, EDGE]
+# What you must have found to get to each one.
+const NEEDS := {WELLS: ["can_charge"], SHRINE: ["can_charge"], UNDER: ["can_charge", "has_sticky"],
+	CLOISTER: ["can_charge", "has_sticky"], NEST: ["can_charge", "has_sticky", "can_step"], EDGE: ["can_charge", "has_sticky", "can_step"]}
 
 var w  # the world, which owns the cells
 
@@ -78,15 +90,15 @@ func on_map(room: Vector2i) -> Rect2i:
 # Which room is at this spot in the world?
 func room_at(spot: Vector2i) -> Vector2i:
 	for room: Vector2i in NAMES:
-		if room != TEST_ROOM and place(room).has_point(spot):
+		if not room in TESTS and place(room).has_point(spot):
 			return room
 	return w.NOWHERE
 
 # Draws a room into the world's cells and returns what's special about it: veils (you can
 # walk through, sand and water can't), doors, creatures and so on.
 func build(room: Vector2i) -> Dictionary:
-	var info := {"veils": [], "doors": [], "pickup": Rect2i(), "gem": Rect2i(),
-		"birds": [], "bugs": [], "critters": [], "cracks": [], "shards": [], "ledges": [], "boss": null, "beams": [],
+	var info := {"veils": [], "doors": [], "pickup": Rect2i(), "gift": "has_sticky", "gem": Rect2i(),
+		"birds": [], "bugs": [], "critters": [], "cracks": [], "plugs": [], "shards": [], "ledges": [], "boss": null, "beams": [],
 		"size": place(room).size,
 		"sights": [],     # where the camera looks up if you stand still: the area, and what to look at
 		"skies": [],      # edges of the room that look open, not like stone
@@ -97,6 +109,7 @@ func build(room: Vector2i) -> Dictionary:
 	w.set_size(info.size)
 	w.cells.resize(w.W * w.H)
 	w.cells.fill(EMPTY)
+	next_seed = 1   # so a room always comes out the same, whichever way you got here
 	match room:
 		GATE: build_gate(info)
 		HALL: build_hall(info)
@@ -104,12 +117,16 @@ func build(room: Vector2i) -> Dictionary:
 		SHRINE: build_shrine(info)
 		UNDER: build_under(info)
 		EDGE: build_edge(info)
+		KILN: build_kiln(info)
+		CLOISTER: build_cloister(info)
 		NEST:
 			walls()
 			build_nest(info)
 		TEST_ROOM:
 			walls()
 			build_glass_room(info)
+		PUZZLE_ROOM: build_puzzles(info)
+		SMASH_ROOM: build_smash(info)
 	close_edges(info)
 	return info
 
@@ -125,6 +142,9 @@ func close_edges(info: Dictionary) -> void:
 			w.fill(0, y, 4, 1, STONE)
 		if not open.has(Vector2i(w.W - 1, y)):
 			w.fill(w.W - 4, y, 4, 1, STONE)
+		# In a way out only the very last cell is stone. You walk through it, sand doesn't.
+		w.fill(0, y, 1, 1, STONE)
+		w.fill(w.W - 1, y, 1, 1, STONE)
 
 func walls() -> void:
 	w.fill(0, 0, w.W, 4, STONE)
@@ -214,6 +234,12 @@ func add_gate(info: Dictionary, door: Rect2i, drain: Rect2i) -> void:
 func add_crack(info: Dictionary, wall: Rect2i) -> void:
 	w.fill(wall.position.x, wall.position.y, wall.size.x, wall.size.y, STONE)
 	info.cracks.append({"wall": wall, "broken": false})
+
+# Soft rock in a doorway. Only a blast will do, but once a good bite is out of it, the rest
+# comes down too, and it stays open.
+func add_plug(info: Dictionary, wall: Rect2i) -> void:
+	w.fill(wall.position.x, wall.position.y, wall.size.x, wall.size.y, ROCK)
+	info.plugs.append({"wall": wall, "broken": false})
 
 # Loose sand in soft waves. It's all real, so you can suck up every bit.
 func dunes(left: int, right: int, ground: int, high: float) -> void:
@@ -307,6 +333,11 @@ func build_hall(info: Dictionary) -> void:
 	for x in range(560, 740):
 		var tall := int(13.0 * sin((x - 560) / 180.0 * PI) + 4.0 * sin(x * 0.11))
 		w.fill(x, 500 - maxi(tall, 0), 1, maxi(tall, 0), SAND)
+	# Something came down in the doorway. It's only soft rock, but digging won't move it.
+	add_plug(info, Rect2i(634, 460, 15, 40))
+	# West: the way to the kiln.
+	w.fill(0, 460, 24, 40, EMPTY)
+	open_left(info, 460, 500)
 	# Secret: a light in a stone, round a corner. Only something alive can get in there.
 	w.fill(458, 498, 112, 2, EMPTY)
 	w.fill(458, 500, 112, 10, STONE)
@@ -446,7 +477,7 @@ func build_shrine(info: Dictionary) -> void:
 func build_under(info: Dictionary) -> void:
 	w.cells.fill(STONE)
 	open_up(info, 325, 373)
-	w.fill(325, 4, 48, 60, EMPTY)
+	w.fill(325, 4, 48, 116, EMPTY)   # right down into the cave, or you would be boxed in
 	blob(300, 150, 150, 92, EMPTY, 14.0, 34.0)
 	blob(120, 250, 100, 110, EMPTY, 16.0, 34.0)
 	blob(620, 220, 270, 150, EMPTY, 20.0, 44.0)
@@ -460,9 +491,10 @@ func build_under(info: Dictionary) -> void:
 	w.fill(48, 330, 140, 44, WATER)
 	info.flows.append({"at": Vector2i(90, 170), "mat": WATER, "every": 5, "most": 8500})
 	# The way back up from it.
-	info.ledges.append(Rect2i(164, 298, 28, 2))
-	info.ledges.append(Rect2i(150, 266, 28, 2))
-	info.ledges.append(Rect2i(166, 234, 28, 2))
+	info.ledges.append(Rect2i(154, 304, 38, 2))
+	info.ledges.append(Rect2i(150, 272, 28, 2))
+	info.ledges.append(Rect2i(166, 240, 28, 2))
+	info.ledges.append(Rect2i(178, 214, 22, 2))
 	vein(200, 230, 150, 300, 16, EMPTY, 3.0)
 	slab(196, 300, 24, 32, ROCK, 3.0)
 	# Down to the sand.
@@ -490,6 +522,14 @@ func build_under(info: Dictionary) -> void:
 	w.fill(830, 322, 70, 148, STONE)
 	w.fill(812, 322, 20, 148, STONE)
 	info.shards.append({"at": Vector2(66, 362), "taken": false})
+	# West, over the pool: the way to the cloister.
+	w.fill(0, 292, 80, 38, EMPTY)
+	open_left(info, 292, 330)
+	# East: bars in front of the way on. A portal fits through. You don't.
+	# Once you've been through, they're gone for good.
+	for y in range(262, 310, 15):
+		w.fill(858, y, 4, 2, STONE)
+	info.bars = {"door": Rect2i(858, 250, 4, 72), "cup": Rect2i(), "kind": AETHER, "need": 0, "open": 0, "plate": Rect2i(866, 290, 28, 32), "bars": true}
 	# High up, a ledge that only drifting things pass by.
 	slab(600, 120, 90, 14, ROCK, 4.0)
 	info.shards.append({"at": Vector2(646, 108), "taken": false})
@@ -506,11 +546,15 @@ func build_under(info: Dictionary) -> void:
 	w.fill(188, 330, 160, 60, STONE)
 	for k in 11:   # stairs, so you can walk out of the water
 		w.fill(188 - (k + 1) * 5, 334 + k * 4, 5, 56 - k * 4, STONE)
+	for k in 5:   # and on the west side
+		w.fill(48 + k * 3, 334 + k * 4, 3, 40 - k * 4, STONE)
+	w.fill(150, 212, 66, 100, EMPTY)   # headroom, to climb back up
 	w.fill(240, 284, 90, 46, EMPTY)
 	info.doors.append({"door": Rect2i(224, 304, 10, 26), "cup": Rect2i(37, 200, 26, 8), "kind": WATER, "need": 120, "open": 0,
 		"wire": [Vector2(50, 211), Vector2(26, 224), Vector2(26, 340), Vector2(44, 378), Vector2(194, 378), Vector2(228, 332)]})
 	w.fill(224, 296, 10, 34, STONE)
 	info.shards.append({"at": Vector2(318, 320), "taken": false})
+	info.doors.append(info.bars)
 	info.watcher = Watcher.new(w, [Vector3(418, 170, 0.3), Vector3(110, 264, -0.4), Vector3(520, 196, 0.0), Vector3(668, 222, 0.5), Vector3(806, 262, -0.3), Vector3(748, 268, 0.2)])
 	for spot: Vector2 in [Vector2(480, 200), Vector2(560, 236), Vector2(640, 180), Vector2(740, 230), Vector2(120, 240)]:
 		info.critters.append(Critter.new(w, Critter.JELLY, spot))
@@ -522,6 +566,78 @@ func build_under(info: Dictionary) -> void:
 	info.bugs.append(Crawler.new(w, Vector2(650, 400)))
 	info.bugs.append(Crawler.new(w, Vector2(780, 390), true))
 	info.bugs.append(Crawler.new(w, Vector2(500, 390), true))
+
+# Where they burned things to see what was in them. The one who worked here is still in
+# there, behind a door that wants sand, and soft rock that wants something harder.
+func build_kiln(info: Dictionary) -> void:
+	w.cells.fill(STONE)
+	slab(20, 84, 440, 80, EMPTY, 4.0, 22.0)
+	w.fill(20, 110, 440, 310, EMPTY)
+	open_right(info, 380, 420)
+	w.fill(460, 380, 20, 40, EMPTY)
+	# The kiln: a block of stone with a room in it.
+	w.fill(150, 340, 120, 80, STONE)
+	w.fill(166, 376, 88, 44, EMPTY)
+	add_plug(info, Rect2i(254, 384, 16, 36))
+	info.ledges.append(Rect2i(326, 394, 36, 2))
+	info.ledges.append(Rect2i(284, 368, 30, 2))
+	info.ledges.append(Rect2i(118, 394, 30, 2))
+	info.ledges.append(Rect2i(124, 367, 26, 2))
+	# The bowl over the pit on the far side. You can pour into it from the roof of the kiln.
+	w.fill(62, 354, 44, 16, STONE)
+	w.fill(66, 354, 36, 11, EMPTY)
+	info.ropes = [Rect2i(63, 110, 1, 244), Rect2i(104, 110, 1, 244)]
+	add_door(info, Rect2i(150, 384, 16, 36), Rect2i(66, 354, 36, 11), SAND, 170)
+	pile(info, Rect2i(384, 404, 46, 16))
+	pile(info, Rect2i(30, 404, 30, 16), 420)
+	pile(info, Rect2i(172, 412, 30, 8), 200)
+	info.pickup = Rect2i(222, 396, 6, 16)
+	info.gift = "can_charge"
+	info.signs.append({"area": Rect2i(150, 300, 60, 40), "what": "shoot"})
+	info.sights = [[Rect2i(270, 330, 200, 90), Vector2(230, 300)], [Rect2i(150, 300, 120, 40), Vector2(120, 330)]]
+	patches(Rect2i(24, 60, 430, 48), STONE, ROCK, 0.40, 30.0, 14.0, 8.0)
+	for k in 4:
+		info.critters.append(Critter.new(w, Critter.MOTH, Vector2(300 + k * 9, 250)))
+	for x: int in [310, 440]:
+		info.critters.append(Critter.new(w, Critter.HOPPER, Vector2(x, 400)))
+
+# Two doors, and no way between them for anyone who only walks. Once you've dropped in here
+# you have to learn what the portals were really for.
+func build_cloister(info: Dictionary) -> void:
+	w.cells.fill(STONE)
+	# The way in, and the drop.
+	w.fill(400, 262, 146, 68, EMPTY)
+	w.fill(546, 292, 14, 38, EMPTY)
+	open_right(info, 292, 330)
+	w.fill(400, 330, 40, 110, EMPTY)
+	# Someone is waiting at the bottom, with what you need to get out.
+	w.fill(306, 384, 134, 56, EMPTY)
+	info.pickup = Rect2i(349, 412, 6, 16)
+	info.gift = "can_step"
+	# Bars. A portal fits through. You don't.
+	w.fill(300, 384, 6, 56, EMPTY)
+	for y in range(396, 440, 15):
+		w.fill(300, y, 6, 2, STONE)
+	# The long hall, and a chimney with soft rock in it.
+	w.fill(20, 300, 280, 140, EMPTY)
+	w.fill(86, 130, 46, 170, EMPTY)
+	add_plug(info, Rect2i(86, 262, 46, 24))
+	for k in 12:   # it opens out at the bottom, so you find your way in
+		w.fill(74 + k, 300 - k, 70 - k * 2, 1, EMPTY)
+	w.fill(172, 440, 62, 14, EMPTY)   # sunk into the floor, so portals fly over it
+	pile(info, Rect2i(172, 441, 62, 13), 800)
+	# The gallery over everything, and back down to where you came in.
+	w.fill(132, 160, 408, 60, EMPTY)
+	w.fill(500, 220, 40, 42, EMPTY)
+	# Secret: over the gallery, behind soft rock.
+	w.fill(300, 118, 34, 26, EMPTY)
+	w.fill(304, 144, 26, 16, ROCK)
+	info.shards.append({"at": Vector2(317, 130), "taken": false})
+	info.sights = [[Rect2i(310, 384, 130, 56), Vector2(290, 390)], [Rect2i(20, 380, 270, 60), Vector2(130, 330)]]
+	for k in 5:
+		info.critters.append(Critter.new(w, Critter.MOTH, Vector2(330 + k * 9, 400)))
+	for k in 3:
+		info.critters.append(Critter.new(w, Critter.MOTH, Vector2(240 + k * 30, 190)))
 
 # The kingdom stops here. So does the sand.
 func build_edge(info: Dictionary) -> void:
@@ -594,4 +710,130 @@ func build_glass_room(info: Dictionary) -> void:
 	# spilled sand can't bury it.
 	w.fill(252, 120, 55, 5, GLASS)
 	info.beams.append({"lens": Vector2i(301, 4), "wide": 4, "mirror": 120})
+	# Nothing sticks to a glass shelf: you have to come flying to get up here. The shaft in
+	# the near ledge is long enough to fall into a portal at full speed.
+	w.fill(204, 92, 38, 4, GLASS)
 	info.gem = Rect2i(282, 110, 6, 6)
+
+# Four puzzles in a row about stepping through your own portals. Portals stick to stone, never
+# to glass, so glass shows where the easy way is shut. You keep the speed you go in with.
+func build_puzzles(info: Dictionary) -> void:
+	w.fill(0, 0, w.W, w.H, STONE)
+	# 1. Too far to jump: stick one on the far wall and step in.
+	w.fill(12, 84, 288, 86, EMPTY)
+	w.fill(90, 170, 140, 62, EMPTY)
+	w.fill(300, 146, 40, 24, EMPTY)
+	# 2. The tower is out of reach unless you come flying: fall into the pit first.
+	w.fill(340, 40, 160, 86, EMPTY)
+	w.fill(340, 126, 75, 44, EMPTY)
+	w.fill(372, 170, 43, 78, EMPTY)
+	w.fill(500, 102, 30, 24, EMPTY)
+	w.fill(512, 126, 18, 114, EMPTY)
+	w.fill(512, 216, 36, 24, EMPTY)
+	# 3. The cup hangs too high to throw sand into. Pour first, then go.
+	w.fill(548, 68, 272, 172, EMPTY)
+	w.fill(770, 150, 50, 90, STONE)
+	w.fill(600, 230, 40, 10, SAND)
+	w.fill(690, 130, 32, 20, STONE)
+	w.fill(719, 68, 3, 62, STONE)
+	w.fill(693, 130, 26, 14, EMPTY)
+	w.fill(820, 126, 46, 24, EMPTY)
+	w.fill(848, 150, 18, 160, EMPTY)
+	w.fill(848, 286, 28, 24, EMPTY)
+	add_door(info, Rect2i(820, 126, 6, 24), Rect2i(693, 130, 26, 14), SAND, 280)
+	# 4. No pit here. Fall from the ceiling, and move the way out before you land.
+	w.fill(876, 24, 40, 286, EMPTY)
+	w.fill(924, 60, 119, 250, EMPTY)
+	w.fill(924, 170, 36, 120, STONE)
+	w.fill(916, 290, 8, 20, EMPTY)
+	w.fill(916, 60, 8, 110, EMPTY)
+	for y in range(73, 168, 15):
+		w.fill(916, y, 3, 2, STONE)   # bars: a portal fits through, you don't
+	glaze(Rect2i(372, 36, 176, 212), [Rect2i(372, 248, 43, 8)])
+	glaze(Rect2i(826, 120, 50, 196), [])
+	glaze(Rect2i(866, 16, 192, 300), [Rect2i(876, 16, 40, 8), Rect2i(876, 310, 40, 8), Rect2i(1043, 84, 8, 48)])
+	# Standing up there opens the way on, down at the bottom.
+	build_launches(info)
+	add_door(info, Rect2i(1043, 286, 8, 24), Rect2i(), AETHER, 0)
+	info.doors[-1].plate = Rect2i(932, 150, 20, 20)
+	info.doors[-1].wire = [Vector2(942, 173), Vector2(942, 318), Vector2(1047, 318), Vector2(1047, 311)]
+	info.tough = true   # blasting the glass off would be cheating
+	# Where the middle of the screen may be in each one, so you can see all of the puzzle.
+	info.frames = [[Rect2i(0, 0, 320, 324), Rect2(156, 150, 0, 0)], [Rect2i(320, 0, 200, 324), Rect2(435, 130, 0, 28)],
+		[Rect2i(520, 0, 306, 324), Rect2(684, 153, 0, 0)], [Rect2i(826, 0, 217, 324), Rect2(960, 114, 0, 120)],
+		[Rect2i(1043, 0, 207, 324), Rect2(1145, 104, 0, 124)], [Rect2i(1250, 0, 414, 324), Rect2(1404, 104, 100, 124)],
+		[Rect2i(1664, 0, 346, 324), Rect2(1840, 130, 0, 98)]]
+	# Restarting puts you back at the start of the puzzle you're on.
+	info.marks = [[Rect2i(12, 80, 300, 160), Vector2i(30, 156)], [Rect2i(330, 36, 90, 220), Vector2i(346, 156)],
+		[Rect2i(530, 60, 280, 190), Vector2i(556, 226)], [Rect2i(860, 16, 183, 300), Vector2i(860, 296)],
+		[Rect2i(1051, 14, 180, 300), Vector2i(1064, 296)], [Rect2i(1250, 10, 390, 304), Vector2i(1266, 216)],
+		[Rect2i(1664, 40, 340, 280), Vector2i(1676, 296)]]
+
+# The last three are about being the ball: whirl up a full pocket and step through.
+func build_launches(info: Dictionary) -> void:
+	# 5. Straight up the chimney and through the soft rock in it, from a portal on the floor.
+	w.fill(1051, 286, 9, 24, EMPTY)
+	w.fill(1060, 230, 140, 80, EMPTY)
+	w.fill(1150, 20, 36, 210, EMPTY)
+	w.fill(1150, 150, 36, 30, ROCK)
+	w.fill(1186, 20, 64, 80, EMPTY)
+	pile(info, Rect2i(1076, 294, 46, 16))
+	# 6. The wall is too high for sand to carry you over. What hangs from the roof here falls up.
+	w.fill(1226, 100, 24, 130, EMPTY)
+	w.fill(1194, 206, 32, 24, EMPTY)
+	w.fill(1196, 176, 28, 30, AETHER)
+	info.flows.append({"at": Vector2i(1210, 205), "mat": AETHER, "every": 1, "most": 4000, "home": Rect2i(1196, 176, 28, 30), "fills": 780})
+	w.fill(1250, 206, 10, 24, EMPTY)
+	w.fill(1260, 14, 380, 216, EMPTY)
+	w.fill(1350, 230, 162, 40, EMPTY)
+	w.fill(1512, 56, 18, 174, STONE)
+	w.fill(1640, 192, 24, 118, EMPTY)
+	# 7. Smash your way in, fill up again, and fly back out over the top.
+	w.fill(1664, 286, 26, 24, EMPTY)
+	w.fill(1690, 50, 160, 260, EMPTY)
+	w.fill(1874, 50, 116, 260, EMPTY)
+	w.fill(1850, 56, 24, 80, EMPTY)
+	w.fill(1850, 250, 24, 60, ROCK)
+	w.fill(1690, 140, 70, 12, STONE)
+	pile(info, Rect2i(1770, 294, 46, 16))
+	w.fill(1946, 290, 44, 20, STONE)
+	pile(info, Rect2i(1884, 294, 40, 16))
+	glaze(Rect2i(1051, 12, 199, 306), [Rect2i(1060, 310, 140, 8)])
+	glaze(Rect2i(1250, 6, 414, 312), [Rect2i(1250, 158, 10, 26), Rect2i(1260, 230, 90, 8), Rect2i(1350, 270, 162, 8)])
+	glaze(Rect2i(1664, 42, 340, 276), [Rect2i(1680, 232, 10, 50), Rect2i(1690, 310, 160, 8), Rect2i(1874, 310, 72, 8), Rect2i(1946, 290, 44, 8), Rect2i(1990, 66, 8, 64)])
+	info.gem = Rect2i(1742, 128, 6, 6)
+
+# A heap of sand that grows back, so you can always try again.
+func pile(info: Dictionary, heap: Rect2i, most := 700) -> void:
+	w.fill(heap.position.x, heap.position.y, heap.size.x, heap.size.y, SAND)
+	w.fill(heap.get_center().x - 7, heap.position.y - 42, 14, 7, STONE)   # the spout it runs out of
+	info.flows.append({"at": Vector2i(heap.get_center().x, heap.position.y - 34), "mat": SAND, "every": 2, "most": 9000,
+		"wide": 6, "home": heap.grow_individual(12, 12, 12, 0), "fills": most})
+
+# Much too wide even for a flying start, with a thick wall of soft rock on the other side.
+# Fill your pocket, whirl it up and step through: you go across as the ball, and through.
+func build_smash(info: Dictionary) -> void:
+	w.fill(0, 0, w.W, w.H, STONE)
+	w.fill(12, 30, 556, 140, EMPTY)
+	w.fill(122, 170, 218, 62, EMPTY)
+	w.fill(340, 30, 60, 140, ROCK)
+	w.fill(20, 158, 60, 12, SAND)
+	glaze(Rect2i(12, 22, 556, 8), [])
+	glaze(Rect2i(340, 22, 236, 214), [])
+	info.gem = Rect2i(500, 160, 6, 6)
+	info.tough = true
+
+# Coats bare stone in this area with glass, except in these spots.
+const COAT := 4
+func glaze(area: Rect2i, bare: Array) -> void:
+	var before: PackedByteArray = w.cells.duplicate()
+	var wide: int = w.W
+	for y in range(maxi(area.position.y, COAT), mini(area.end.y, w.H - COAT)):
+		for x in range(maxi(area.position.x, COAT), mini(area.end.x, wide - COAT)):
+			var i := y * wide + x
+			if before[i] != STONE or bare.any(func(spot: Rect2i) -> bool: return spot.has_point(Vector2i(x, y))):
+				continue
+			for k in range(1, COAT + 1):
+				if before[i - k] == EMPTY or before[i + k] == EMPTY or before[i - k * wide] == EMPTY or before[i + k * wide] == EMPTY:
+					w.cells[i] = GLASS
+					break

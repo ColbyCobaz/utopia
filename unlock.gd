@@ -11,12 +11,20 @@ const DONE := 420        # it closes by itself after this
 const DIM := 0.62        # how dark the room gets
 const SPARKS := 14
 
+# What each one is called, how to use it, and its color. %s is the button.
+const GIFTS := {
+	"can_charge": ["Whirling Pocket", "Hold  %s,  let go", "E", Color("ffc95e")],
+	"has_sticky": ["Sticky Portal", "Hold  %s,  let go", "Q", Color("57d8ff")],
+	"can_step": ["The Way Through", "Step into the purple portal", "", Color("b06cff")]}
+
 var world
+var gift: Array
 var time := 0
 var closing := 0
 
-func _init(the_world) -> void:
+func _init(the_world, what := "has_sticky") -> void:
 	world = the_world
+	gift = GIFTS[what]
 
 # Returns true once you're back in control.
 func update(pressed: bool) -> bool:
@@ -44,7 +52,7 @@ func draw() -> void:
 			var shade := Color(0.03, 0.02, 0.06, DIM * fade * 0.45)
 			pen.draw_rect(Rect2(x, y, center.x - half - x, 1), shade)
 			pen.draw_rect(Rect2(center.x + half, y, end - center.x - half, 1), shade)
-	var cyan: Color = world.OUT_COLOR
+	var cyan: Color = gift[3]
 	if time < BURST:
 		var t := float(time) / BURST
 		for k in SPARKS:
@@ -67,8 +75,8 @@ func draw_card(pen: CanvasItem, center: Vector2, show: float) -> void:
 	var top := 34.0 if center.y - world.view.y > world.SCREEN.y / 2.0 else 104.0
 	var box := Rect2(world.view.x + 62, world.view.y + top, 196, 48)
 	world.Look.panel(pen, box.grow(3), show)
-	line(pen, box, 14, "Sticky Portal", 11, Color(world.OUT_COLOR, show))
-	line(pen, box, 34, "Hold  Q,  let go", 10, Color(world.Look.INK, show))
+	line(pen, box, 14, gift[0], 11, Color(gift[3], show))
+	line(pen, box, 34, gift[1] % world.controls.hint(gift[2]) if gift[2] != "" else gift[1], 10, Color(world.Look.INK, show))
 
 func line(pen: CanvasItem, box: Rect2, down: float, text: String, size: int, color: Color) -> void:
 	world.Look.write(pen, box.position + Vector2(0, down), text, box.size.x, size, color)

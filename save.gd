@@ -4,8 +4,8 @@
 extends RefCounted
 
 const FILE := "user://save.dat"
-const VERSION := 2
-const FACTS: Array[String] = ["has_sticky", "stuck_once", "told_gate", "told_ledge", "first_catch",
+const VERSION := 3
+const FACTS: Array[String] = ["has_sticky", "stuck_once", "can_charge", "charged_once", "can_step", "stepped_once", "told_gate", "told_ledge", "first_catch",
 	"met_boss", "gem_taken", "did_suck", "did_shoot", "did_dig"]   # yes-or-no things about you
 
 var world
@@ -57,6 +57,7 @@ func pack() -> Dictionary:
 			# A gate only counts once it has locked open.
 			"doors": info.doors.map(func(d: Dictionary) -> bool: return d.locked if d.has("gate") or d.has("moon") else d.open > 0),
 			"cracks": info.cracks.map(func(c: Dictionary) -> bool: return c.broken),
+			"plugs": info.plugs.map(func(p: Dictionary) -> bool: return p.broken),
 			"shards": info.shards.map(func(s: Dictionary) -> bool: return s.taken),
 			"path": world.path_made(info),
 			"beaten": info.boss != null and info.boss.beaten}
@@ -89,7 +90,7 @@ func restore() -> bool:
 	world.rest = data.rest if world.map.rest(data.rest) != Vector2i.ZERO else world.NOWHERE
 	world.rooms.clear()
 	for at: Variant in data.rooms:
-		if at is Vector2i and world.map.NAMES.has(at) and at != world.Map.TEST_ROOM and data.rooms[at] is Dictionary:
+		if at is Vector2i and world.map.NAMES.has(at) and not at in world.Map.TESTS and data.rooms[at] is Dictionary:
 			world.load_room(at)
 			redo(world.here, data.rooms[at])
 			world.here.cells = world.cells.duplicate()
@@ -113,6 +114,11 @@ func redo(info: Dictionary, was: Dictionary) -> void:
 			var wall: Rect2i = info.cracks[k].wall
 			world.fill(wall.position.x, wall.position.y, wall.size.x, wall.size.y, world.EMPTY)
 			info.cracks[k].broken = true
+	for k in info.plugs.size():
+		if ticked(was, "plugs", k):
+			var wall: Rect2i = info.plugs[k].wall
+			world.fill(wall.position.x, wall.position.y, wall.size.x, wall.size.y, world.EMPTY)
+			info.plugs[k].broken = true
 	for k in info.shards.size():
 		info.shards[k].taken = ticked(was, "shards", k)
 	if was.get("path") is PackedByteArray:

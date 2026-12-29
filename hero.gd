@@ -86,7 +86,7 @@ func _process(dt: float) -> void:
 	visible = world.death == null or world.death.body_showing()
 	if world.untouchable > 0.0 and world.death == null and (world.ticks / 4) % 2 == 0:
 		visible = false   # flickering: nothing can touch you
-	if world.title != null:
+	if world.title != null or world.passing != null:
 		visible = false
 	clock = minf(clock + dt * 60.0, 4.0)
 	while clock >= 1.0:
@@ -96,9 +96,17 @@ func _process(dt: float) -> void:
 	if world.death != null:   # it takes you apart, pixel by pixel
 		world.death.picture = paint
 		world.death.corner = MIDDLE
+	if world.passing != null:
+		world.passing.picture = paint
+		world.passing.corner = MIDDLE
+	if world.swallowed != null and world.swallowed.picture == null:
+		world.swallowed.picture = paint.duplicate()
+		world.swallowed.corner = MIDDLE
 	# Falling in at the start, you're turned over and drawn away from where you really are.
 	z_index = -13 if world.intro != null and world.intro.behind_sand() else 0   # under the sand
 	spin = world.intro.spin if world.intro != null else 0.0
+	if world.ride != null:
+		spin = world.ride.time * 16.0 * (1.0 if world.vel.x >= 0.0 else -1.0)
 	body.rotation = spin
 	body.position = Vector2(world.pos - MIDDLE) + Vector2(SIZE, SIZE) / 2.0
 	if world.intro != null:

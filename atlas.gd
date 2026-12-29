@@ -32,8 +32,14 @@ func _init(the_world) -> void:
 func corner() -> Vector2:
 	return Vector2(floorf((world.SCREEN.x - world.map.ON_MAP.size.x / float(SHRINK)) / 2.0), TOP)
 
+# The long row of puzzles only fits if it is drawn smaller.
+func shrink(at: Vector2i) -> int:
+	return 15 if at == world.Map.PUZZLE_ROOM else SHRINK
+
 func spot(at: Vector2i) -> Rect2i:
 	var real: Rect2i = world.map.on_map(at)
+	if shrink(at) != SHRINK:
+		return Rect2i(real.position / SHRINK, real.size / shrink(at))
 	var from := real.position / SHRINK
 	return Rect2i(from, real.end / SHRINK - from)
 
@@ -70,17 +76,17 @@ func kind_of(mat: int) -> int:
 	return OPEN
 
 # What most of this little square is.
-func look_at(grid: PackedByteArray, real: Vector2i, where: Dictionary, x: int, y: int, size: Vector2i) -> int:
+func look_at(grid: PackedByteArray, real: Vector2i, where: Dictionary, x: int, y: int, size: Vector2i, small: int) -> int:
 	# Outer walls are thin, so the very edge decides there.
 	if x == 0 or y == 0 or x == size.x - 1 or y == size.y - 1:
-		var edge := Vector2i(1 if x == 0 else real.x - 2 if x == size.x - 1 else x * SHRINK + 5,
-			1 if y == 0 else real.y - 2 if y == size.y - 1 else y * SHRINK + 5)
+		var edge := Vector2i(1 if x == 0 else real.x - 2 if x == size.x - 1 else x * small + 5,
+			1 if y == 0 else real.y - 2 if y == size.y - 1 else y * small + 5)
 		if not world.in_sky(edge, where) and kind_of(grid[edge.y * real.x + edge.x]) == SOLID:
 			return SOLID
 	var count := PackedInt32Array([0, 0, 0, 0, 0, 0, 0])
 	var best := OPEN
 	for off in SAMPLES:
-		var kind := kind_of(grid[mini(y * SHRINK + off.y, real.y - 1) * real.x + mini(x * SHRINK + off.x, real.x - 1)])
+		var kind := kind_of(grid[mini(y * small + off.y, real.y - 1) * real.x + mini(x * small + off.x, real.x - 1)])
 		count[kind] += 1
 		if count[kind] == 3:
 			return kind
@@ -107,10 +113,11 @@ func paint(at: Vector2i) -> void:
 	var grid: PackedByteArray = world.cells if at == world.room else where.cells
 	var real: Vector2i = where.size
 	var size := spot(at).size
+	var small := shrink(at)
 	var kinds := PackedByteArray()
 	for y in size.y:
 		for x in size.x:
-			kinds.append(look_at(grid, real, where, x, y, size))
+			kinds.append(look_at(grid, real, where, x, y, size, small))
 	tidy(kinds, size)
 	var air: Color = TINTS.get(at, Biome.AIR.get(at, Biome.ANY_AIR))
 	air.s = minf(air.s * 1.25, 1.0)
@@ -152,7 +159,7 @@ func paint(at: Vector2i) -> void:
 				elif above == SOLID:
 					color = air.darkened(0.22)
 			# Under the open sky there's no edge: it just fades.
-			var middle := Vector2i(mini(x * SHRINK + 5, real.x - 1), mini(y * SHRINK + 5, real.y - 1))
+			var middle := Vector2i(mini(x * small + 5, real.x - 1), mini(y * small + 5, real.y - 1))
 			if world.in_sky(Vector2i(middle.x, 1), where):
 				color.a *= smoothstep(0.0, 16.0, y)
 			if world.in_sky(Vector2i(middle.x, real.y - 2), where):
@@ -163,8 +170,8 @@ func paint(at: Vector2i) -> void:
 				color.a *= smoothstep(0.0, 14.0, size.x - 1 - x)
 			img.set_pixel(x, y, color)
 	for ledge: Rect2i in where.ledges:
-		for x in range(ledge.position.x / SHRINK, ledge.end.x / SHRINK):
-			var y := ledge.position.y / SHRINK
+		for x in range(ledge.position.x / small, ledge.end.x / small):
+			var y := ledge.position.y / small
 			if x < size.x and y < size.y and kinds[y * size.x + x] == OPEN:
 				img.set_pixel(x, y, air.lightened(0.25))
 	pictures[at] = ImageTexture.create_from_image(img)
@@ -212,7 +219,7 @@ func draw(pen: CanvasItem) -> void:
 	draw_you(pen, on_paper(world.room, Vector2(world.pos) + Vector2(world.PW / 2.0, world.PH)))
 
 func on_paper(at: Vector2i, where: Vector2) -> Vector2:
-	return (box(at).position + where / SHRINK).floor()
+	return (box(at).position + where / shrink(at)).floor()
 
 # Ways out that you haven't taken yet: three dots running off into the mist.
 func draw_ways_on(pen: CanvasItem) -> void:

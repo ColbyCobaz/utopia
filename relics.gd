@@ -320,25 +320,28 @@ func paint_wells() -> void:
 		for y in range(160, 300 if x < 200 else 236, 24):
 			box(x - 5, y, 12, 4, BRONZE)
 	# How to throw it all at once. Nobody has looked at this for a long time.
-	frame(168, 300, 56, 34)
-	small(178, 331, 22, STONE, 1)
-	for turn in 30:
-		var r := 1.0 + turn * 0.18
-		box(178 + cos(turn * 0.6) * r, 318 + sin(turn * 0.6) * r, 1, 1, GOLD)
-	disc(200, 316, 4, GOLD.darkened(0.1))
-	for k in 8:
-		box(188 + k, 317 - k % 2, 1, 1, GOLD.darkened(0.3))
-	for y in range(303, 331):
-		if y < 309 or y > 323:
-			box(210, y, 6, 1, DIM.lightened(0.12))
-	for k in 9:
-		box(207 + pick(0, 12), 309 + pick(0, 13), 2, 1, GOLD.darkened(0.3))
+	picture_whirl(168, 300)
 	# One of the letters looks like something you know. It's on every wall they broke.
 	letter(172, 304)
 	letter(476, 74)
 	# The one who shut the door.
 	seated(516, 104)
 	writing(530, 68, 6, 4, DIM)
+
+func picture_whirl(x: float, y: float) -> void:
+	frame(x, y, 56, 34)
+	small(x + 10, y + 31, 22, STONE, 1)
+	for turn in 30:
+		var r := 1.0 + turn * 0.18
+		box(x + 10 + cos(turn * 0.6) * r, y + 18 + sin(turn * 0.6) * r, 1, 1, GOLD)
+	disc(x + 32, y + 16, 4, GOLD.darkened(0.1))
+	for k in 8:
+		box(x + 20 + k, y + 17 - k % 2, 1, 1, GOLD.darkened(0.3))
+	for row_at in range(int(y) + 3, int(y) + 31):
+		if row_at < y + 9 or row_at > y + 23:
+			box(x + 42, row_at, 6, 1, DIM.lightened(0.12))
+	for k in 9:
+		box(x + 39 + pick(0, 12), y + 9 + pick(0, 13), 2, 1, GOLD.darkened(0.3))
 
 # Three bars and a spine, with a spiral growing out of it.
 func letter(x: float, y: float) -> void:
@@ -374,6 +377,61 @@ func paint_shrine() -> void:
 		box(180 - k * 8, 234 + k, 88 + k * 16, 2, PALE.darkened(0.2 + k * 0.06))
 	for x: int in [160, 290, 330]:
 		empty_cloak(x, 236)
+
+# --- The Kiln ---
+func paint_kiln() -> void:
+	for x: int in [30, 300, 440]:
+		for y in range(108, 422):
+			row(x, y, 13.0 + 22.0 * pow(maxf(1.0 - (y - 108) / 90.0, 0.0), 2.0), DIM.darkened(0.2), 0.0, false)
+	# The flue, going up from the kiln, and the arch over it.
+	for y in range(100, 342):
+		row(210, y, 26.0 + 30.0 * pow(maxf((y - 270) / 72.0, 0.0), 2.0), BRONZE.darkened(0.36), 0.0, false)
+	for y in range(130, 330, 34):
+		box(180, y, 60, 5, BRONZE.darkened(0.12))
+		box(180, y, 60, 1, BRONZE.lightened(0.15))
+	hoop(210, 306, 17, 3, GOLD.darkened(0.3))
+	disc(210, 306, 12, DEEP.darkened(0.4))
+	picture_whirl(286, 326)
+	picture_making(350, 300)
+	# The one who worked here, with the last of it still turning in their hands.
+	mage(225, 420, 40, PALE.darkened(0.2), "out")
+	for k in 5:   # shelves of jars
+		box(100, 296 + k * 11, 30, 1, DIM)
+		for n in 5:
+			if pick(0, 3) > 0:
+				box(101 + n * 6, 291 + k * 11, 3, 5, [GOLD.darkened(0.3), Color("8e3a34"), Color("6a5a9a"), BRONZE][pick(0, 3)])
+	empty_cloak(402, 420)
+	letter(340, 318)
+
+# --- The Cloister ---
+func paint_cloister() -> void:
+	for x in range(150, 500, 58):   # the gallery's windows
+		opening(x, 214, 9, 42, DEEP.darkened(0.2))
+		ringlet(x, 172, 3, GOLD.darkened(0.3))
+	for x: int in [40, 150, 270]:
+		column(x, 300, 440, 13, DIM, false)
+	column(424, 384, 440, 10, DIM, false)
+	# Two rings, one purple and one pale blue, and somebody between them.
+	frame(184, 330, 74, 58)
+	ringlet(200, 360, 9, RING)
+	ringlet(200, 360, 10, RING.darkened(0.3))
+	ringlet(242, 360, 9, Color("5aa8c0"))
+	ringlet(242, 360, 10, Color("3a7088"))
+	small(200, 372, 14, PALE.darkened(0.1))
+	small(242, 372, 14, PALE.darkened(0.1))
+	for k in 6:
+		box(212 + k * 3, 360, 1, 1, GOLD)
+	# The same one, whirling, going up through the roof.
+	frame(60, 330, 24, 58)
+	for turn in 20:
+		box(72 + cos(turn * 0.7) * (2.0 + turn * 0.2), 352 + sin(turn * 0.7) * (2.0 + turn * 0.2), 1, 1, GOLD)
+	small(72, 357, 9, PALE)
+	for k in 7:
+		box(72, 362 + k * 3, 1, 2, GOLD.darkened(0.3))
+	mage(352, 440, 52, PALE.darkened(0.16), "out")
+	empty_cloak(330, 440)
+	empty_cloak(470, 330)
+	writing(444, 276, 5, 6, DIM.lightened(0.1))
 
 # --- The Undergrowth ---
 func paint_under() -> void:

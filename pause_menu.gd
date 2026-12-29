@@ -13,6 +13,10 @@ func _init(the_world) -> void:
 	visible = false
 
 func _ready() -> void:
+	# The controller ran out of battery, or came loose.
+	Input.joy_connection_changed.connect(func(device: int, on: bool) -> void:
+		if not on and world.controls.pad and device == world.controls.device and world.title == null and not visible:
+			open())
 	var shade := ColorRect.new()
 	shade.color = Color(0.13, 0.08, 0.09, 0.80)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -48,11 +52,18 @@ func _ready() -> void:
 	add_button(places_page, "Watch the opening", watch)
 	add_button(places_page, "Back", show_main)
 
+# Menu opens and closes it on a controller, and B goes back.
+func on_pad(event: InputEvent) -> bool:
+	if not event is InputEventJoypadButton or not event.pressed or world.title != null:
+		return false
+	return event.button_index == world.Controls.PAUSE or (visible and event.button_index == JOY_BUTTON_B)
+
 func _input(event: InputEvent) -> void:
+	world.controls.notice(event)
 	if wants_full(event):
 		go_full(not is_full())
 		get_viewport().set_input_as_handled()
-	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE and world.title == null:
+	elif on_pad(event) or event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE and world.title == null:
 		if not visible:
 			open()
 		elif places_page.visible:

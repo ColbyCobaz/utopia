@@ -41,6 +41,8 @@ const WORLD := Rect2i(0, 0, 1000, 560)   # as big as the biggest room: how much 
 const LANTERNS := {
 	Vector2i(1, 2): [Vector3(300, 40, 128), Vector3(540, 40, 74), Vector3(690, 460, 13), Vector3(90, 98, 60)],
 	Vector2i(2, 2): [Vector3(66, 286, 20), Vector3(178, 286, 12), Vector3(640, 146, 20)],
+	Vector2i(5, 2): [Vector3(400, 110, 222), Vector3(276, 110, 180), Vector3(136, 110, 190), Vector3(178, 376, 8)],
+	Vector2i(5, 3): [Vector3(480, 262, 18), Vector3(250, 160, 22), Vector3(400, 160, 22), Vector3(240, 300, 40)],
 	Vector2i(3, 1): [Vector3(74, 4, 40), Vector3(446, 4, 40), Vector3(260, 75, 9)]}
 
 var world
@@ -460,7 +462,7 @@ func find_lights() -> void:
 			if i % world.W % 34 == 10 and i / world.W == world.here.beams[0].mirror or i % world.W == world.here.beams[0].lens.x and i / world.W % 40 == 20:
 				add_light(Vector2(i % world.W, i / world.W + 2), 34, 0.45, Color("ffd890"))
 		if world.pickup_here():
-			add_light(Vector2(world.here.pickup.get_center()), 58, 0.30 + 0.06 * sin(world.ticks * 0.06), world.OUT_COLOR)
+			add_light(Vector2(world.here.pickup.get_center()), 58, 0.30 + 0.06 * sin(world.ticks * 0.06), world.Unlock.GIFTS[world.here.gift][3])
 		if world.rest == world.room:
 			var flare := maxf(1.0 - world.rest_time / 40.0, 0.0)
 			add_light(Vector2(world.map.rest(world.room)) - Vector2(0, 20), 56 + 20 * flare,
@@ -506,7 +508,7 @@ var relics := {}          # room -> the picture of what the mages left there
 var beyond: ImageTexture  # what's waiting at the Edge
 var streaming := 0.0
 const RELICS := {Vector2i(1, 1): "paint_gate", Vector2i(1, 2): "paint_hall", Vector2i(2, 2): "paint_wells",
-	Vector2i(3, 2): "paint_shrine", Vector2i(1, 3): "paint_under", Vector2i(4, 1): "paint_edge"}
+	Vector2i(3, 2): "paint_shrine", Vector2i(5, 2): "paint_kiln", Vector2i(5, 3): "paint_cloister", Vector2i(1, 3): "paint_under", Vector2i(4, 1): "paint_edge"}
 
 func rough_rock(wide: int, high: int) -> ImageTexture:
 	var lumps := FastNoiseLite.new()

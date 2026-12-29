@@ -23,7 +23,7 @@ const LOUDER := 7.0          # added to every one of those
 const MOST := 26             # how many short sounds can play at once
 const REACH := 420.0         # how far away you can still hear something, in pixels
 const ECHO := {Vector2i(1, 1): 0.04, Vector2i(1, 2): 0.30, Vector2i(2, 2): 0.22, Vector2i(3, 2): 0.30,
-	Vector2i(1, 3): 0.20, Vector2i(3, 1): 0.22, Vector2i(4, 1): 0.05}
+	Vector2i(5, 2): 0.26, Vector2i(5, 3): 0.32, Vector2i(1, 3): 0.20, Vector2i(3, 1): 0.22, Vector2i(4, 1): 0.05}
 const AIR := {Vector2i(1, 1): "wind", Vector2i(4, 1): "wind", Vector2i(1, 3): "roots"}   # everywhere else: "deep"
 const SETTINGS := "user://settings.cfg"
 
@@ -359,6 +359,10 @@ func portals() -> void:
 			play("stick", world.placed_at)
 		elif before == world.BOLT_BACK:
 			play("caught", world.mouth())
+	if rose("riding", 1.0 if world.ride != null else 0.0):
+		play("launch", world.mouth())
+	if rose("stepped", world.stepped):
+		play("tear", world.mouth(), 0.0, 1.5)
 
 func things(here: Dictionary) -> void:
 	for k in here.doors.size():

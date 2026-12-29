@@ -24,6 +24,8 @@ const AIR := {
 	Vector2i(1, 3): Color("1a3a42"),    # Undergrowth: damp
 	Vector2i(3, 1): Color("38283c"),    # Nest
 	Vector2i(4, 1): Color("48365e"),    # Edge
+	Vector2i(5, 2): Color("33262c"),    # Kiln: old smoke
+	Vector2i(5, 3): Color("262a54"),    # Cloister: magic and dust
 	Vector2i(0, 0): Color("5c4c47")}
 const ANY_AIR := Color("2a3448")
 
@@ -41,37 +43,43 @@ const MOSSES := {
 	Vector2i(4, 1): [Color("2a2250"), Color("44387a"), Color("6e62a8"), Color("c0a8e8")]}
 
 # What stands behind each room: open desert, the inside of the temple, or a cave.
-const BACK := {Vector2i(1, 1): "open", Vector2i(1, 2): "ruin", Vector2i(2, 2): "cave", Vector2i(3, 2): "cave",
+const BACK := {Vector2i(1, 1): "open", Vector2i(1, 2): "ruin", Vector2i(2, 2): "cave", Vector2i(3, 2): "cave", Vector2i(5, 2): "cave", Vector2i(5, 3): "cave",
 	Vector2i(1, 3): "cave", Vector2i(3, 1): "none", Vector2i(4, 1): "beyond"}
 
 # Rooms with stone of their own: dark to light.
 const STONES := {
+	Vector2i(5, 2): [Color("443c48"), Color("5a505a"), Color("786a6c"), Color("a08c80")],
+	Vector2i(5, 3): [Color("444672"), Color("5e608c"), Color("7e82a8"), Color("aeb0cc")],
 	Vector2i(2, 2): [Color("3a3a4c"), Color("4e4c5e"), Color("686470"), Color("8c8488")],
 	Vector2i(3, 2): [Color("4c5074"), Color("666a8e"), Color("888ca8"), Color("b4b8ca")],
 	Vector2i(1, 3): [Color("2c4048"), Color("3e565a"), Color("587070"), Color("7e948a")],
 	Vector2i(4, 1): [Color("3a3048"), Color("4e425e"), Color("665876"), Color("8a7a94")]}
 const EARTHS := {
+	Vector2i(5, 2): [Color("3a2826"), Color("80503c")],
 	Vector2i(2, 2): [Color("35292c"), Color("6e5148")],
 	Vector2i(1, 3): [Color("2a2c22"), Color("5c5a3c")]}
 # The back walls of the caves.
 const CAVE_TONES := {
+	Vector2i(5, 2): [Color("120d14"), Color("21181f"), Color("35272c"), Color("543c38")],
+	Vector2i(5, 3): [Color("0d0e28"), Color("191c40"), Color("292e5c"), Color("444a80")],
 	Vector2i(2, 2): [Color("0c1020"), Color("191c30"), Color("2a2a40"), Color("443a4a")],
 	Vector2i(3, 2): [Color("0e1230"), Color("1a2148"), Color("2a3464"), Color("465084")],
 	Vector2i(1, 3): [Color("08141e"), Color("10262e"), Color("1c3c40"), Color("305850")]}
 # How much of the stone is natural instead of cut into blocks (0 to 1), and how much
 # sand has blown in.
-const NATURAL := {Vector2i(2, 2): 0.62, Vector2i(1, 3): 0.95, Vector2i(4, 1): 0.9, Vector2i(3, 2): 0.2}
-const BLOWN_IN := {Vector2i(2, 2): 0.25, Vector2i(1, 3): 0.0, Vector2i(3, 2): 0.5, Vector2i(4, 1): 0.6}
+const NATURAL := {Vector2i(2, 2): 0.62, Vector2i(1, 3): 0.95, Vector2i(4, 1): 0.9, Vector2i(3, 2): 0.2, Vector2i(5, 2): 0.3, Vector2i(5, 3): 0.12}
+const BLOWN_IN := {Vector2i(2, 2): 0.25, Vector2i(1, 3): 0.0, Vector2i(3, 2): 0.5, Vector2i(4, 1): 0.6, Vector2i(5, 2): 0.5, Vector2i(5, 3): 0.2}
 
 # How bright it is where no light reaches (white = like daylight).
 const DARK := {
+	Vector2i(5, 2): Color(0.36, 0.32, 0.41), Vector2i(5, 3): Color(0.28, 0.31, 0.50),
 	Vector2i(1, 1): Color(0.23, 0.27, 0.41), Vector2i(1, 2): Color(0.25, 0.30, 0.42), Vector2i(2, 2): Color(0.24, 0.26, 0.38),
 	Vector2i(3, 2): Color(0.28, 0.32, 0.50), Vector2i(1, 3): Color(0.27, 0.36, 0.44), Vector2i(3, 1): Color(0.46, 0.45, 0.56),
-	Vector2i(4, 1): Color(0.46, 0.42, 0.62), Vector2i(0, 0): Color(0.7, 0.66, 0.66)}
+	Vector2i(4, 1): Color(0.46, 0.42, 0.62), Vector2i(0, 0): Color(0.7, 0.66, 0.66), Vector2i(0, 1): Color(0.66, 0.66, 0.80), Vector2i(0, 2): Color(0.66, 0.66, 0.80)}
 const ANY_DARK := Color(0.36, 0.40, 0.50)
 
 # How windy it is in each room (1 = blowing hard).
-const WIND := {Vector2i(1, 2): 0.35, Vector2i(2, 2): 0.15, Vector2i(3, 2): 0.1, Vector2i(1, 3): 0.2, Vector2i(0, 0): 0.4}
+const WIND := {Vector2i(5, 2): 0.1, Vector2i(5, 3): 0.1, Vector2i(1, 2): 0.35, Vector2i(2, 2): 0.15, Vector2i(3, 2): 0.1, Vector2i(1, 3): 0.2, Vector2i(0, 0): 0.4}
 
 # The background, farthest first.
 # far (0 = here, 1 = never moves), depth, which picture, seed, how faded, stone grain

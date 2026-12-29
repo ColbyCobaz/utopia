@@ -14,6 +14,7 @@ var copy: BackBufferCopy
 var copy_again: BackBufferCopy   # so the cyan one can also bend the violet one
 var suck: Node2D
 var shoot: Node2D
+var gulp: Node2D   # the violet one you just went in by, closing behind you
 var hole: Node2D   # the two that take you away and bring you back when you die
 var pour: Node2D   # what's coming out of the cyan one, in front of it
 var door: Node2D
@@ -30,6 +31,7 @@ func _ready() -> void:
 	copy = copier()
 	suck = square("suck")
 	hole = square("suck")
+	gulp = square("suck")
 	copy_again = copier()
 	waiting = square("shoot")
 	shoot = square("shoot")
@@ -56,10 +58,15 @@ func square(file: String) -> Node2D:
 	return node
 
 func _process(dt: float) -> void:
-	var sucking: bool = world.in_open > 0.0
+	var sucking: bool = world.in_open > 0.0 and world.passing == null
+	gulp.visible = world.swallowed != null
+	if gulp.visible:
+		gulp.position = world.swallowed.at.floor()
+		gulp.material.set_shader_parameter("open", world.swallowed.open())
+		gulp.material.set_shader_parameter("busy", 1.0)
 	suck.visible = sucking
 	var gone: float = world.death.hole_open() if world.death != null else 0.0
-	copy.visible = sucking or gone > 0.0
+	copy.visible = sucking or gone > 0.0 or gulp.visible
 	hole.visible = gone > 0.0
 	if hole.visible:
 		hole.position = world.death.hole
@@ -88,7 +95,7 @@ func _process(dt: float) -> void:
 		shoot.material.set_shader_parameter("power", power)
 		shoot.material.set_shader_parameter("catching", 1.0 if world.catching else 0.0)
 		shoot.material.set_shader_parameter("stuck", 1.0 if world.placed else 0.0)
-	waiting.visible = world.here.pickup.size.x > 0 and not world.has_sticky
+	waiting.visible = world.pickup_here() and world.here.gift == "has_sticky"
 	if waiting.visible:
 		waiting.position = (Vector2(world.here.pickup.get_center()) + Vector2(0, -3 + sin(world.ticks * 0.05) * 1.5)).round()
 		waiting.material.set_shader_parameter("way", Vector2.UP)

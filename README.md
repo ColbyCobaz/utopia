@@ -10,20 +10,23 @@ Wander from a night desert into a buried temple. Pull sand, water, magic and wor
 
 You need a 64-bit Windows PC. Keep `Utopia.exe` and `sand.windows.x86_64.dll` in the same folder, then open `Utopia.exe`.
 
-| Key | What it does |
-| --- | --- |
-| A / D | Walk |
-| Space | Jump |
-| S | Drop through thin platforms |
-| Left mouse | Pull things in |
-| Right mouse | Shoot them out |
-| Both | Pull and shoot at once |
-| E | Tap to switch what you shoot, hold to charge a blast |
-| Q | Stick the cyan portal to a wall (once you find it) |
-| F | Call it back |
-| M | Map |
-| Escape | Pause |
-| F11 | Full screen |
+| Key | Xbox controller | What it does |
+| --- | --- | --- |
+| A / D | Left stick or D-pad | Walk |
+| Space | A | Jump |
+| S | Left stick down | Drop through thin platforms |
+| Mouse | Right stick | Aim |
+| Left mouse | LT | Pull things in |
+| Right mouse | RT | Shoot them out |
+| Both | LT + RT | Pull and shoot at once |
+| E | RB | Tap to switch what you shoot, hold to charge a blast (once you find it) |
+| Q | LB | Stick the cyan portal to a wall (once you find it) |
+| F | B or X | Call it back |
+| M | Y or View | Map |
+| Escape | Menu | Pause |
+| F11 |  | Full screen |
+
+Later on you can also step into the purple portal and come out of the cyan one, once it is stuck somewhere. Charge first and you come out flying.
 
 ## Open the project
 

@@ -11,6 +11,8 @@ const NAMES := {
 
 # Try changing these!
 const EASE := 0.09          # how quickly it catches up (1 = instantly)
+const RIDE_EASE := 0.22     # same, while you're the ball
+const PASS_EASE := 0.30     # same, while you're on your way through a portal
 const STEADY_EASE := 0.22   # same, for the steady one
 const LOOK_AHEAD := 40.0    # how far ahead of you it looks, in pixels
 const LOOK_EASE := 0.035    # how gently it swings round when you turn
@@ -44,7 +46,7 @@ func next_style() -> String:
 	return NAMES[style]
 
 func update() -> void:
-	var you := Vector2(world.pos) + Vector2(world.PW, world.PH) / 2.0
+	var you: Vector2 = Vector2(world.pos) + Vector2(world.PW, world.PH) / 2.0 if world.passing == null else world.passing.middle()
 	if you.distance_to(was) > 40.0:
 		cutting = true
 	was = you
@@ -76,6 +78,10 @@ func update() -> void:
 		AIM:
 			var pull: Vector2 = world.aim_point() - Vector2(world.view) - screen / 2.0
 			middle = Vector2(you.x, ground - 12.0 + falling) + pull.clamp(-screen / 2.0, screen / 2.0) * AIM_LEAN
+	if style == FOLLOW and world.use_map:
+		for frame: Array in world.here.get("frames", []):
+			if frame[0].has_point(Vector2i(you)):
+				middle = middle.clamp(frame[1].position, frame[1].end)
 	var boss = world.here.get("boss") if world.use_map else null
 	if boss != null and boss.awake():
 		middle = Vector2(lerpf(you.x, boss.goal, BOSS_PULL), ground - 12.0)
@@ -93,6 +99,10 @@ func update() -> void:
 				middle.x = clampf(middle.x, you.x - screen.x * 0.33, you.x + screen.x * 0.33)
 				middle.y = clampf(middle.y, you.y - screen.y * 0.40, you.y + screen.y * 0.40)
 				ease = 0.018
+	if world.passing != null:
+		ease = PASS_EASE
+	if world.ride != null:
+		ease = RIDE_EASE
 	if world.title != null:
 		middle = world.title.view_of()
 		ease = 1.0

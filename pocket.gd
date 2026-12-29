@@ -135,6 +135,8 @@ func _process(dt: float) -> void:
 			area = Rect2(0, 0, 130, 100)
 	var hidden_by := area.has_point(world.mouth() - position) or area.has_point(world.aim_point() - position)
 	glass.modulate.a = move_toward(glass.modulate.a, FADED if hidden_by else 1.0, dt * 4.0)
+	if world.passing != null:   # you're in there: it has to be seen
+		glass.modulate.a = 1.0
 	inside.queue_redraw()
 
 func tick() -> void:
@@ -145,8 +147,10 @@ func tick() -> void:
 	tilting *= 0.94
 	tilt = clampf(tilt + tilting, -0.6, 0.6)
 	speed_before = world.vel.x
-	sucking = move_toward(sucking, 1.0 if world.in_open > 0.0 else 0.0, 0.12)
-	shooting = move_toward(shooting, 1.0 if world.firing else 0.0, 0.12)
+	var passing = world.passing
+	var leaving: bool = passing != null and passing.time > passing.LASTS / 2   # the ring turns cyan as you go
+	sucking = move_toward(sucking, 1.0 if world.in_open > 0.0 and not leaving else 0.0, 0.5 if leaving else 0.12)
+	shooting = move_toward(shooting, 1.0 if world.firing or leaving else 0.0, 0.5 if leaving else 0.12)
 	pop = maxf(pop - 1.0, 0.0)
 	if kind_before != world.shoot_kind and kind_before >= 0 and not world.pocket_empty():
 		pop = POP_TICKS
@@ -274,6 +278,8 @@ func draw_charms() -> void:
 		draw_cracks(clear)
 	if not world.caught.is_empty():
 		draw_bird(clear)
+	if world.passing != null:
+		world.passing.draw_in_pocket(inside, PLACE)
 	# Carrying a mix? One small charm on the ring shows what you'd shoot next.
 	var kinds := 0
 	for kind: int in world.LOOSE:
