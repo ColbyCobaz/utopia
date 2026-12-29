@@ -55,7 +55,7 @@ func watch() -> void:
 
 func kind_of(mat: int) -> int:
 	match mat:
-		world.STONE, world.ROCK, world.WOOD, world.GLASS:
+		world.STONE, world.ROCK, world.WOOD, world.GLASS, world.OBSIDIAN:
 			return SOLID
 		world.SAND, world.WET:
 			return SAND

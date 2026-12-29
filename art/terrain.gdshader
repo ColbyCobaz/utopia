@@ -52,6 +52,10 @@ bool rocky(ivec2 c) {
 	return m == 1 || m == 7;
 }
 
+bool hard(int m) {
+	return m == 1 || m == 6 || m == 7 || m == 8 || m == 16;
+}
+
 vec3 lamplight(vec2 at, vec2 normal, float wrap) {
 	vec3 sum = vec3(0.0);
 	for (int k = 0; k < light_count; k++) {
@@ -242,6 +246,17 @@ void fragment() {
 		result = vec4(color, 1.0);
 	} else if (m == 15) {
 		result = vec4(mix(vec3(1.0, 0.55, 0.18), vec3(1.0, 0.94, 0.70), hash(w + beat)), 1.0);
+	} else if (m == 16) {
+		// Obsidian: black glass in sharp flat facets, still hot where lava lies under it.
+		float facet = hash(vec2(floor((w.x + w.y * 0.7) / 6.0), floor((w.x * 0.5 - w.y) / 4.0)));
+		vec3 color = facet > 0.72 ? vec3(0.30, 0.25, 0.42) : facet > 0.36 ? vec3(0.17, 0.14, 0.26) : vec3(0.10, 0.08, 0.17);
+		if (grit > 0.975) color = vec3(0.62, 0.56, 0.80);
+		if (!hard(mat(c - ivec2(0, 1)))) color = vec3(0.60, 0.54, 0.78);
+		float heat = 0.0;
+		for (int k = 1; k <= 2; k++) if (mat(c + ivec2(0, k)) == 11) heat = max(heat, 1.2 - float(k) * 0.45);
+		color = mix(color, vec3(0.85, 0.26, 0.10), heat * (0.45 + 0.30 * step(0.6, facet)));
+		color += color * lamplight(vec2(c), vec2(0.0, -1.0), 0.5) * 0.4;
+		result = vec4(color, 1.0);
 	}
 	if (m == 0) {
 		// Soft shade where stone overhangs.

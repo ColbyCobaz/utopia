@@ -25,7 +25,7 @@ const PW := 8
 const PH := 14
 # What things are made of. native/sand.c has the same list. BIRD is only ever carried.
 # ROCK is stone soft enough to blast; AETHER is the mages' magic, which falls up.
-enum { EMPTY, STONE, SAND, WATER, WET, BIRD, GLASS, ROCK, WOOD, OIL, FIRE, LAVA, AETHER, STEAM, VINE, MELT, KINDS }
+enum { EMPTY, STONE, SAND, WATER, WET, BIRD, GLASS, ROCK, WOOD, OIL, FIRE, LAVA, AETHER, STEAM, VINE, MELT, OBSIDIAN, KINDS }
 const LOOSE: Array[int] = [SAND, WET, WATER, OIL, LAVA, MELT, FIRE, STEAM, AETHER]   # what the portals can carry
 const FLYING := {SAND: Color("ffc95e"), WET: Color("d99a63"), WATER: Color("86dcf0"), OIL: Color("8a6a9a"),
 	FIRE: Color("ffa83c"), LAVA: Color("ff7a2c"), AETHER: Color("b8b4ff"), STEAM: Color("d8e4e8"),
@@ -34,7 +34,7 @@ const FLOATS := {AETHER: -0.45, STEAM: -0.25, FIRE: -0.12}   # how gravity pulls
 const COLORS: Array[Color] = [
 	Color("2a1a1f"), Color("8a5a40"), Color("e3b66c"), Color("4a9cc0"),
 	Color("9a6a42"), Color("d8c9a8"), Color("a8e0d0"), Color("6e4a38"), Color("7a5236"), Color("3c2c48"),
-	Color("ff9a30"), Color("e8541c"), Color("9a90ff"), Color("c0d0d4"), Color("5a8a5c"), Color("ffc060")]
+	Color("ff9a30"), Color("e8541c"), Color("9a90ff"), Color("c0d0d4"), Color("5a8a5c"), Color("ffc060"), Color("4a4064")]
 
 # You carry sand in a pocket dimension. The violet portal sucks it in from
 # wherever you aim; the cyan portal beside you shoots it back out.
@@ -1078,7 +1078,7 @@ func path_made(info: Dictionary) -> PackedByteArray:
 	var area: Rect2i = info.path
 	for y in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
-			made.append(int(from[y * info.size.x + x] == ROCK))
+			made.append(int(from[y * info.size.x + x] in [ROCK, OBSIDIAN]))
 	return made
 
 # Into the room you're in.
@@ -1088,7 +1088,7 @@ func put_path(area: Rect2i, made: PackedByteArray) -> void:
 	for k in made.size():
 		var i := (area.position.y + k / area.size.x) * W + area.position.x + k % area.size.x
 		if made[k] == 1 and cells[i] in [LAVA, EMPTY]:
-			cells[i] = ROCK
+			cells[i] = OBSIDIAN
 
 # --- Creatures ---
 # Digging, blasts and heavy landings are felt by whatever sleeps in the sand.
@@ -2040,6 +2040,11 @@ func carve(at: Vector2, r: float, fiery := false, way := Vector2.ZERO) -> int:
 					broken += 1
 					if randf() < 0.45 and fly_pos.size() < 900:
 						throw_grain(SAND, Vector2(x, y), out.normalized() * randf_range(10.0, 90.0) - way * randf_range(20.0, 90.0) + Vector2(0, -30))
+				OBSIDIAN:   # shatters
+					cells[i] = EMPTY
+					broken += 1
+					if randf() < 0.3:
+						feathers.append({"at": Vector2(x, y), "vel": out.normalized() * randf_range(30, 110) + Vector2(0, -20), "time": randf_range(0.3, 0.8), "color": COLORS[OBSIDIAN]})
 				WOOD:
 					if fiery:
 						cells[i] = FIRE
@@ -2096,7 +2101,7 @@ func feel_heat(dt: float) -> void:
 			var mat := cells[y * W + x]
 			flames += int(mat == FIRE)
 			lava += int(mat == LAVA)
-			if (mat == GLASS or mat == ROCK) and not in_veil(x, y):   # it set around you: break out of it
+			if y < pos.y + PH and (mat == GLASS or mat == ROCK or mat == OBSIDIAN) and not in_veil(x, y):   # it set around you: break out of it
 				cells[y * W + x] = EMPTY
 	if lava > 3:
 		die(Vector2.UP)
@@ -2581,11 +2586,11 @@ func make_glass(i: int) -> bool:
 	return true
 
 func is_hard(mat: int) -> bool:
-	return mat == STONE or mat == GLASS or mat == ROCK or mat == WOOD
+	return mat == STONE or mat == GLASS or mat == ROCK or mat == WOOD or mat == OBSIDIAN
 
 # Something a portal can stick to.
 func is_wall(mat: int) -> bool:
-	return mat == STONE or mat == ROCK
+	return mat == STONE or mat == ROCK or mat == OBSIDIAN
 
 # Runs, floats or drifts, and you can move through it.
 func is_fluid(mat: int) -> bool:
@@ -2650,7 +2655,7 @@ func hits_stone(p: Vector2i) -> bool:
 	for y in PH:
 		for x in PW:
 			var mat := cells[(p.y + y) * W + p.x + x]
-			if (mat == STONE or mat == GLASS or mat == ROCK or mat == WOOD) and not in_veil(p.x + x, p.y + y):
+			if (mat == STONE or mat == GLASS or mat == ROCK or mat == WOOD or mat == OBSIDIAN) and not in_veil(p.x + x, p.y + y):
 				return true
 	return false
 

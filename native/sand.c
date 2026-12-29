@@ -18,6 +18,7 @@ enum { EMPTY, STONE, SAND, WATER, WET, BIRD, GLASS,
 	AETHER,   // the mages' magic: a liquid that falls up
 	STEAM, VINE,
 	MELT,     // molten glass, on its way to being GLASS
+	OBSIDIAN, // lava that met water: a hard black crust
 	KINDS };
 enum { UNSURE, ASLEEP, RESTLESS };
 
@@ -125,7 +126,7 @@ static inline int at(int i) { return (unsigned)i < (unsigned)N ? cells[i] : STON
 static inline int thin(int m) { return m == WATER || m == OIL || m == AETHER || m == STEAM || m == FIRE; }
 static inline int is_open(int i) { int m = at(i); return m == EMPTY || thin(m); }
 static inline int is_grain(int i) { int m = at(i); return m == SAND || m == WET; }
-static inline int is_hard(int i) { int m = at(i); return m == STONE || m == GLASS || m == ROCK || m == WOOD; }
+static inline int is_hard(int i) { int m = at(i); return m == STONE || m == GLASS || m == ROCK || m == WOOD || m == OBSIDIAN; }
 static inline int is_fuel(int m) { return m == WOOD || m == OIL || m == VINE; }
 static inline int anchor(int i) { return (unsigned)i < (unsigned)N ? anchored[i] : -1; }
 
@@ -280,7 +281,9 @@ static int downhill(int i, int first) {
 // --- Things that react ---
 static int rising, oily, molten;
 
-// Lava lights what burns, dries mud, melts sand, and turns to rock in water.
+static double lumps(double x, double y, int seed);
+
+// Lava lights what burns, dries mud, melts sand, and turns to obsidian in water.
 // Returns 1 if it isn't lava any more.
 static int scorch(int i) {
 	const int beside[4] = { i - W, i - 1, i + 1, i + W };
@@ -289,7 +292,9 @@ static int scorch(int i) {
 		if ((unsigned)j >= (unsigned)N) continue;
 		if (m == WATER) {
 			cells[j] = STEAM;
-			cells[i] = ROCK;
+			// Not just the skin: a crust thick enough to see and to stand on.
+			int thick = 7 + (int)(lumps(i % W / 7.0, 0.5, 5) * 5.0);
+			for (int d = 0; d < thick && at(i + d * W) == LAVA; d++) cells[i + d * W] = OBSIDIAN;
 			return 1;
 		}
 		if (is_fuel(m) && randf() < 0.25) cells[j] = FIRE;
@@ -459,7 +464,7 @@ static void step(void) {
 						if ((dx || dy) && is_hard(i + dy * W + dx)) held++;
 				if (held < 3) cells[i] = FIRE;
 			}
-			if (mat == EMPTY || mat == STONE || mat == GLASS || mat == ROCK || mat == WOOD || mat == VINE) continue;
+			if (mat == EMPTY || mat == STONE || mat == GLASS || mat == ROCK || mat == WOOD || mat == VINE || mat == OBSIDIAN) continue;
 			if (mat == AETHER || mat == STEAM || mat == FIRE) {
 				rising = 1;   // these go up, so rise() looks at them
 				continue;
@@ -1152,7 +1157,7 @@ static void call_light(const GDExtensionConstTypePtr *args, int64_t *result) {
 			for (int k = 0; k < 4; k++) {
 				int64_t px = wx + (k & 1), py = wy + (k >> 1);
 				int m = px < 0 || py < 0 || px >= w || py >= h ? STONE : c[py * w + px];
-				through += m == EMPTY || m >= OIL ? 0.957f : m == WATER || m == GLASS ? 0.935f : 0.76f;
+				through += m == EMPTY || (m >= OIL && m != OBSIDIAN) ? 0.957f : m == WATER || m == GLASS ? 0.935f : 0.76f;
 				if (m < KINDS)
 					for (int j = 0; j < 3; j++)
 						if (shine[m][j] > glow[g * 3 + j]) glow[g * 3 + j] = shine[m][j];
@@ -1162,7 +1167,7 @@ static void call_light(const GDExtensionConstTypePtr *args, int64_t *result) {
 			for (int k = 0; k < 4; k++) {
 				int64_t px = wx + (k & 1), py = wy + (k >> 1);
 				int m = px < 0 || py < 0 || px >= w || py >= h ? STONE : c[py * w + px];
-				open += m == EMPTY || (m >= FIRE && m != VINE) ? 1.0f : m == GLASS ? 0.985f : m == WATER ? 0.975f : m == VINE || m == OIL ? 0.90f : m == SAND || m == WET ? 0.74f : 0.62f;
+				open += m == EMPTY || (m >= FIRE && m != VINE && m != OBSIDIAN) ? 1.0f : m == GLASS ? 0.985f : m == WATER ? 0.975f : m == VINE || m == OIL ? 0.90f : m == SAND || m == WET ? 0.74f : 0.62f;
 			}
 			clear[g] = open * 0.25f;
 			ray[g * 3] = ray[g * 3 + 1] = ray[g * 3 + 2] = 0.0f;

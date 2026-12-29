@@ -17,7 +17,7 @@ const Critter := preload("res://critter.gd")
 const Boss := preload("res://boss.gd")
 const Watcher := preload("res://watcher.gd")
 
-enum { EMPTY, STONE, SAND, WATER, WET, BIRD, GLASS, ROCK, WOOD, OIL, FIRE, LAVA, AETHER, STEAM, VINE, MELT }
+enum { EMPTY, STONE, SAND, WATER, WET, BIRD, GLASS, ROCK, WOOD, OIL, FIRE, LAVA, AETHER, STEAM, VINE, MELT, OBSIDIAN }
 
 const SCREEN := Vector2i(320, 180)
 const GATE := Vector2i(1, 1)
