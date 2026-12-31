@@ -14,7 +14,7 @@ You need a 64-bit Windows PC. Keep `Utopia.exe` and `sand.windows.x86_64.dll` in
 | --- | --- | --- |
 | A / D | Left stick or D-pad | Walk |
 | Space | A | Jump |
-| S | Left stick down | Drop through thin platforms |
+| S | Left stick down | Drop through thin platforms, or travel from a stone ring to another one you have woken (it empties your pocket) |
 | Mouse | Right stick | Aim |
 | Left mouse | LT | Pull things in |
 | Right mouse | RT | Shoot them out |
@@ -22,9 +22,10 @@ You need a 64-bit Windows PC. Keep `Utopia.exe` and `sand.windows.x86_64.dll` in
 | E | RB | Tap to switch what you shoot, hold to charge a blast (once you find it) |
 | Q | LB | Stick the cyan portal to a wall (once you find it) |
 | F | B or X | Call it back |
-| M | Y or View | Map |
+| M | Y or View | Map (once you've found it) |
 | Escape | Menu | Pause |
 | F11 |  | Full screen |
+| F3 |  | Frames per second |
 
 Later on you can also step into the purple portal and come out of the cyan one, once it is stuck somewhere. Charge first and you come out flying.
 

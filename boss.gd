@@ -12,14 +12,16 @@
 # anything into her mouth until she chokes. And wet sand holds her fast.
 # Sand just slides off her shell, but the stream from a portal you left somewhere
 # knocks her out for a while, and then a catch hurts twice as much.
+# Once the mask is broken: her own portals (rift.gd), then the wall and the knot (trial.gd).
 extends RefCounted
 
 const Bird := preload("res://bird.gd")
 const Ember := preload("res://ember.gd")
 const Spike := preload("res://spike.gd")
 const Rift := preload("res://rift.gd")   # her portals, once the mask breaks
+const Trial := preload("res://trial.gd")   # the wall and the knot, after that
 
-enum { SLEEP, INTRO, UNDER, WARN, LEAP, REST, STUN, DYING, GONE, PIT, DEN, FLOP, PROWL, BREAK, RIFT }
+enum { SLEEP, INTRO, UNDER, WARN, LEAP, REST, STUN, DYING, GONE, PIT, DEN, FLOP, PROWL, BREAK, RIFT, SWEEP, COIL }
 
 # Try changing these!
 const HITS := 20              # how much she can take. No bar: she cracks and gets shorter
@@ -119,6 +121,9 @@ var brood: Array[Dictionary] = []  # little ones that spill out of her when she'
 var mask_at := Vector2.ZERO        # where the mask lies when it's over
 var bogged := false                # stuck in wet sand
 var rift: Rift
+var trial: Trial
+var sweeping := false              # about to stand up as a wall
+var coiling := false               # about to climb round the basin
 var breaking := false              # about to break her mask
 var broken := false                # and it's done
 var rifting := false               # under the sand, about to tear a hole
@@ -147,6 +152,7 @@ var pictures := {}
 func _init(the_world) -> void:
 	world = the_world
 	rift = Rift.new(self)
+	trial = Trial.new(self)
 	for k in LENGTH:
 		body.append(Vector2(MIDDLE, DEEP + 40.0 + k * 2.0))
 
@@ -195,6 +201,8 @@ func update(dt: float) -> void:
 				vel = Vector2(0, -235)
 				come_out()
 		UNDER:
+			if sweeping:
+				goal = trial.behind_you()
 			swim(dt)
 			if rifting and time >= pause:
 				rifting = false
@@ -209,6 +217,12 @@ func update(dt: float) -> void:
 			if time >= WARNING - HURRY * worn_down():
 				if pitting:
 					open_pit()
+				elif sweeping:
+					enter(SWEEP)
+					trial.stand_up()
+				elif coiling:
+					enter(COIL)
+					trial.climb_up()
 				elif prowling:
 					hang = -1.0
 					knocked = 0
@@ -255,19 +269,25 @@ func update(dt: float) -> void:
 		RIFT:
 			open = 1.3
 			rift.update(dt)
+		SWEEP:
+			open = 1.4
+			trial.sweep(dt)
+		COIL:
+			trial.knot(dt)
+			trial.shrug_off()
 		DYING:
 			fall_apart(dt)
 		GONE:
 			drop_gem()
 			return
 	jaws = lerpf(jaws, open, 0.2)
-	if state != RIFT:
+	if state not in [RIFT, SWEEP]:
 		follow()
 	if state in [LEAP, REST, STUN, PIT, FLOP, PROWL, RIFT]:
 		meet_catches()
 	if state in [LEAP, REST, STUN, PROWL, RIFT]:
 		feel_stream()
-	if state in [LEAP, REST, UNDER, WARN, PIT, PROWL, RIFT] and safe <= 0.0:
+	if state in [LEAP, REST, UNDER, WARN, PIT, PROWL, RIFT, SWEEP, COIL] and safe <= 0.0:
 		touch_player()
 		glance_off()
 
@@ -307,6 +327,8 @@ func go_under(how_long: float, to_rest: bool) -> void:
 	pitting = false
 	prowling = false
 	rifting = false
+	sweeping = false
+	coiling = false
 	pause = how_long
 	resting = to_rest
 	var you: float = world.pos.x + 4.0
@@ -409,7 +431,16 @@ func prowl(dt: float) -> void:
 func new_round(wait: float) -> void:
 	leaps = LEAPS[clampi(int(worn_down()), 0, LEAPS.size() - 1)]
 	go_under(wait, false)
-	rifting = broken
+	if broken:
+		# In turns: her holes, then the wall, then the knot.
+		trial.turn += 1
+		rifting = trial.turn % 3 == 1
+		sweeping = trial.turn % 3 == 2
+		coiling = trial.turn % 3 == 0
+		if sweeping:
+			trial.pick_side()
+		elif coiling:
+			goal = MIDDLE + (62.0 if world.pos.x + 4.0 < MIDDLE else -62.0)
 
 func look_around(dt: float) -> void:
 	if bogged and world.ticks % 2 == 0:
@@ -441,16 +472,19 @@ func spit_seeds(dt: float) -> void:
 	next_seed -= dt
 	if next_seed > 0.0:
 		return
-	var from := body[0] + Vector2(0, -6)
-	var where := Vector2(side * randf_range(62, 84), randf_range(-52, -30)) if seeds % 3 else Vector2(side * 20.0, -78)
-	world.here.birds.append(Ember.new(world, from, where, Vector2(side * 60.0, -190)))
-	world.thump(5)
+	spit_one(side)
 	side = -side
 	seeds -= 1
 	next_seed = SEED_GAP
 	if seeds == 0:
 		spitting = false
 		time = 0.0   # and still looks around for a while: your chance
+
+func spit_one(to_side: float) -> void:
+	var from := body[0] + Vector2(0, -6)
+	var where := Vector2(to_side * randf_range(62, 84), randf_range(-52, -30)) if seeds % 3 else Vector2(to_side * 20.0, -78)
+	world.here.birds.append(Ember.new(world, from, where, Vector2(to_side * 60.0, -190)))
+	world.thump(5)
 
 # --- The ceiling ---
 # Where each one hangs: every so often, wherever the ceiling has room under it.
@@ -648,14 +682,24 @@ func hide(dt: float) -> void:
 		grip = maxf(grip - dt * 0.3, 0.0)
 	if time > DEN_TIME:
 		# Too late: she's got some strength back.
-		hits = mini(hits + HEALS, HITS)
-		while body.size() < pieces():
-			body.append(body[body.size() - 1])
-		regrown = REGROW_TIME
-		world.thump(10)
+		heal(mini(hits + HEALS, HITS))
 		leaps = LEAPS[clampi(int(worn_down()), 0, LEAPS.size() - 1)]
 		aim_leap()
 		come_out()
+
+func heal(up_to: int) -> void:
+	hits = up_to
+	while body.size() < pieces():
+		body.append(body[body.size() - 1])
+	regrown = REGROW_TIME
+	world.thump(10)
+
+# Drops off whatever she's holding on to.
+func let_go() -> void:
+	enter(LEAP)
+	landed = false
+	leaps = -1
+	vel = Vector2(0, 50)
 
 # Yanked out of the sand, she lands on her back.
 func pull_out() -> void:
@@ -752,9 +796,23 @@ func soft() -> bool:
 func blasted_by(way: Vector2, at: Vector2, total: int) -> void:
 	if safe > 0.0 or state in [DYING, GONE]:
 		return
+	if state == COIL and world.ramming:
+		# You, at full speed. Nothing else gets her off there.
+		world.knot_known = true
+		trial.lose_coat()
+		goal = clampf(body[0].x, LEFT, RIGHT)
+		pull_out()
+		return
+	if state == COIL and trial.there:
+		trial.chip(at, 16.0)
+		return
 	if soft() and total >= BLAST_LEAST:
 		hurt(STUN_HURTS if state in [STUN, FLOP] else 1, way)
 		return
+	ring_out(at, way)
+
+# Sparks, where something just bounced off her shell.
+func ring_out(at: Vector2, way: Vector2) -> void:
 	clang = 0.25
 	clangs += 1
 	var spot := body[0]
@@ -849,7 +907,7 @@ func knock_out() -> void:
 
 func touch_player() -> void:
 	var box := Rect2(world.pos, Vector2(world.PW, world.PH))
-	for k in mini(body.size(), DEADLY):
+	for k in body.size() if state in [SWEEP, COIL] else mini(body.size(), DEADLY):
 		var near := body[k].clamp(box.position, box.end)
 		if showing(k) and near.distance_to(body[k]) < thick(k) + (2.0 if state == PIT and k == 0 else -2.5):
 			world.die(Vector2(box.get_center().x - body[k].x, 0))
@@ -964,6 +1022,7 @@ func glance_off() -> void:
 # --- Clues, drawn over the sand, so you can tell what she's up to without words ---
 func draw_clues(pen: Node2D) -> void:
 	rift.draw(pen)
+	trial.draw(pen)
 	if state == DEN:
 		# Light seeps to her through the sand, faster and brighter until she's healed.
 		var done := clampf(time / DEN_TIME, 0.0, 1.0)
@@ -1017,6 +1076,8 @@ func draw(pen: Node2D, lights: Array[Dictionary]) -> void:
 		draw_fingers(pen, goal, clampf(time / 0.45, 0.0, 1.0))
 	for k in range(body.size() - 1, -1, -1):
 		var at := body[k]
+		if state == COIL and trial.shiver > 0.0:
+			at += Vector2(randf_range(-1.6, 1.6), randf_range(-1.6, 1.6)) * trial.shiver
 		if state == RIFT and not rift.out(k):
 			continue
 		if at.y > world.H + 14.0 or at.x < -14.0 or at.x > world.W + 14.0:
@@ -1028,6 +1089,10 @@ func draw(pen: Node2D, lights: Array[Dictionary]) -> void:
 			# The light runs from her head to the pieces she's just grown back.
 			var wave := (1.0 - regrown / REGROW_TIME) * (body.size() + 3.0)
 			shine += Color(2.6, 2.0, 0.9) * maxf(1.0 - absf(wave - k) / 2.5, 0.0)
+		if state == COIL:
+			# Where the healing has reached, she's gold. All gold, and you're too late.
+			if trial.there and k >= body.size() * (1.0 - trial.done()):
+				shine = shine.lerp(Color(2.2, 1.7, 0.8), 0.75)
 		if flash > 0.0 and int(flash * 30.0) % 2 == 0:
 			shine = Color(6, 6, 6)
 		shine.a = 1.0
@@ -1037,6 +1102,8 @@ func draw(pen: Node2D, lights: Array[Dictionary]) -> void:
 			if clang > 0.0:
 				shine += Color(0.9, 0.85, 0.7) * clang * 4.0   # hard, like metal
 			draw_piece(pen, at, body[k - 1] - at, k, shine)
+			if state == COIL:
+				trial.draw_coat(pen, at, k, brightness(at, lights))
 	if soft() and safe <= 0.0:
 		# The plates stand open, and you can see how warm she is in there: a wave of light
 		# running down the seams.
@@ -1094,6 +1161,11 @@ func turn_face(dt: float) -> void:
 			# Upside down up there, until she has found you.
 			tilt_to = 0.0 if hang >= 0.0 else PI
 			quick = 0.16
+		SWEEP:
+			tilt_to = trial.way * 0.5 + sin(life * 6.0) * 0.2
+		COIL:
+			tilt_to = trial.angle + PI if trial.there else 0.0   # forehead outward
+			quick = 1.0 if trial.there else 0.12
 		BREAK:
 			tilt_to = 0.0 if time < 0.9 else sin(life * 40.0) * 0.35
 			quick = 0.4
@@ -1114,7 +1186,7 @@ func brightness(at: Vector2, lights: Array[Dictionary]) -> Color:
 func draw_fingers(pen: Node2D, x: float, out: float) -> void:
 	if out <= 0.0:
 		return
-	var wide := 2.0 if pitting else 1.0
+	var wide := 2.0 if pitting or sweeping else 1.0
 	for k in 8:
 		var way := -1.0 if k % 2 == 0 else 1.0
 		var foot := x + way * (4.0 + k * 1.9) * wide
@@ -1142,7 +1214,7 @@ func draw_legs(pen: Node2D, at: Vector2, angle: float, k: int, shine: Color) -> 
 	var limp := state in [STUN, FLOP, DYING]
 	var last := k == body.size() - 1
 	# They ripple from tail to head, two by two.
-	var wave := sin(life * (26.0 if state == PROWL else 13.0) - k * 0.9)
+	var wave := sin(life * (26.0 if state in [PROWL, SWEEP] else 13.0) - k * 0.9)
 	var long := 1.0 if k > 2 else 0.75
 	for side: float in [-1.0, 1.0]:
 		var out := forward.orthogonal() * side

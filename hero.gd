@@ -86,7 +86,7 @@ func _process(dt: float) -> void:
 	visible = world.death == null or world.death.body_showing()
 	if world.untouchable > 0.0 and world.death == null and (world.ticks / 4) % 2 == 0:
 		visible = false   # flickering: nothing can touch you
-	if world.title != null or world.passing != null:
+	if world.title != null or world.passing != null or world.rings.going():
 		visible = false
 	clock = minf(clock + dt * 60.0, 4.0)
 	while clock >= 1.0:
@@ -96,6 +96,12 @@ func _process(dt: float) -> void:
 	if world.death != null:   # it takes you apart, pixel by pixel
 		world.death.picture = paint
 		world.death.corner = MIDDLE
+	if world.rings.going():
+		world.rings.me.picture = paint
+		world.rings.me.corner = MIDDLE
+	if world.here.get("boss") != null and world.here.boss.trial.me != null:   # the echo looks just like you
+		world.here.boss.trial.me.picture = paint
+		world.here.boss.trial.me.corner = MIDDLE
 	if world.passing != null:
 		world.passing.picture = paint
 		world.passing.corner = MIDDLE

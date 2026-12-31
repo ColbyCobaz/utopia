@@ -63,4 +63,4 @@ func draw_you(pen: CanvasItem, at: Vector2, turned: float, size: float, circle: 
 				continue
 			var color := picture.get_pixelv(source)
 			if color.a > 0.5:
-				pen.draw_rect(Rect2(there, Vector2.ONE), Color(color * tint, 1.0))
+				pen.draw_rect(Rect2(there, Vector2.ONE), Color(color * tint, tint.a))

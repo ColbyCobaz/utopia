@@ -39,7 +39,7 @@ void fragment() {
 		float over = 1.0 - texture(TEXTURE, UV - vec2(0.0, 1.0) * one).a;
 		float beside = 1.0 - texture(TEXTURE, UV + vec2(1.0, 0.0) * one).a;
 		color = ink.rgb * grey * mix(vec3(1.0), fog.rgb * 2.4, 0.5);
-		color += sun.rgb * (0.15 * over + 0.07 * beside) * (0.45 + 0.55 * hash(p + 9.0));
+		color += sun.rgb * (0.30 * over + 0.20 * beside) * (0.45 + 0.55 * hash(p + 9.0));
 		// Dust hangs thickest at the bottom.
 		color = mix(color, haze, clamp(fade + low * (0.10 + 0.30 * fade), 0.0, 1.0));
 	}

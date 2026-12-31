@@ -250,6 +250,14 @@ func ragged(u: float, seed_of: int) -> float:
 	var knot := floorf(u / 5.0)
 	return lerpf(rough(int(knot), seed_of), rough(int(knot) + 1, seed_of), u / 5.0 - knot)
 
+# Which way a rip runs.
+func lies(hole: Dictionary, n: int) -> Vector2:
+	return Vector2(hole.way).orthogonal().rotated((rough(int(hole.at.x) * 7 + n * 31, 1) - 0.5) * 0.9)
+
+# From 0 to 1 while it glows: 1 is when she comes.
+func soon() -> float:
+	return clampf(time / glow, 0.0, 1.0) if gone < 0.0 else 1.0
+
 # Yours are clean. Hers are ripped open by hand: a crooked gash that never holds still,
 # with cracks running out of it and threads of the world still hanging across.
 func draw_hole(pen: Node2D, hole: Dictionary, n: int) -> void:
@@ -258,15 +266,14 @@ func draw_hole(pen: Node2D, hole: Dictionary, n: int) -> void:
 		return
 	var full := clampf(hole.full / CHOKE, 0.0, 1.0)
 	var life: float = boss.life
-	var soon := clampf(time / glow, 0.0, 1.0) if gone < 0.0 else 1.0
+	var soon: float = self.soon()
 	var at: Vector2 = hole.at.floor()
 	if full > 0.0:
 		at += Vector2(randf_range(-1.5, 1.5), randf_range(-1.5, 1.5)).round() * full
 	var id := int(hole.at.x) * 7 + n * 31
 	# It jerks from one shape to the next instead of flowing, quicker when she's about to come.
 	var jerk := int(life * lerpf(4.0, 11.0, soon))
-	var slant := (rough(id, 1) - 0.5) * 0.9
-	var a := Vector2(hole.way).orthogonal().rotated(slant)   # along the rip
+	var a := lies(hole, n)                                   # along the rip
 	var b := a.orthogonal()                                  # across it
 	var long := 25.0 * minf(open * 1.5, 1.0)                 # first a slit...
 	var wide := 9.0 * open * open + 0.6                      # ...then it's forced apart

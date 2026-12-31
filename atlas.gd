@@ -6,13 +6,13 @@ extends RefCounted
 const Look := preload("res://look.gd")
 const Biome := preload("res://biome.gd")
 
-const SHRINK := 10          # one dot on the map is this many pixels in the world
+const SHRINK := 15          # one dot on the map is this many pixels in the world
 const TOP := 26             # room for the name above it
 const OTHERS := Color(0.66, 0.62, 0.70)   # rooms you aren't in are dimmer
 const NIGHT := Color("0c080c")
 const FLAME: Array[Color] = [Color("ffe9a0"), Color("ff9a3a"), Color("c04a22")]
 const HOOD: Array[Color] = [Color("d8403a"), Color("1a0c10"), Color("e8c890")]
-const SAMPLES: Array[Vector2i] = [Vector2i(5, 5), Vector2i(2, 2), Vector2i(7, 2), Vector2i(2, 7), Vector2i(7, 7)]
+const SAMPLES: Array[Vector2i] = [Vector2i(7, 7), Vector2i(3, 3), Vector2i(10, 3), Vector2i(3, 10), Vector2i(10, 10)]
 
 # The hall is all grey shadow, so on paper it gets the color of its lamps.
 const TINTS := {Vector2i(1, 2): Color("6e5240"), Vector2i(2, 2): Color("4a4660")}
@@ -79,8 +79,8 @@ func kind_of(mat: int) -> int:
 func look_at(grid: PackedByteArray, real: Vector2i, where: Dictionary, x: int, y: int, size: Vector2i, small: int) -> int:
 	# Outer walls are thin, so the very edge decides there.
 	if x == 0 or y == 0 or x == size.x - 1 or y == size.y - 1:
-		var edge := Vector2i(1 if x == 0 else real.x - 2 if x == size.x - 1 else x * small + 5,
-			1 if y == 0 else real.y - 2 if y == size.y - 1 else y * small + 5)
+		var edge := Vector2i(1 if x == 0 else real.x - 2 if x == size.x - 1 else x * small + small / 2,
+			1 if y == 0 else real.y - 2 if y == size.y - 1 else y * small + small / 2)
 		if not world.in_sky(edge, where) and kind_of(grid[edge.y * real.x + edge.x]) == SOLID:
 			return SOLID
 	var count := PackedInt32Array([0, 0, 0, 0, 0, 0, 0])
@@ -159,7 +159,7 @@ func paint(at: Vector2i) -> void:
 				elif above == SOLID:
 					color = air.darkened(0.22)
 			# Under the open sky there's no edge: it just fades.
-			var middle := Vector2i(mini(x * small + 5, real.x - 1), mini(y * small + 5, real.y - 1))
+			var middle := Vector2i(mini(x * small + small / 2, real.x - 1), mini(y * small + small / 2, real.y - 1))
 			if world.in_sky(Vector2i(middle.x, 1), where):
 				color.a *= smoothstep(0.0, 16.0, y)
 			if world.in_sky(Vector2i(middle.x, real.y - 2), where):
@@ -192,30 +192,34 @@ func mist(at: Vector2i) -> ImageTexture:
 
 # --- Drawing it ---
 func draw(pen: CanvasItem) -> void:
-	var pick: Vector2i = world.map_pick()
+	var choosing: bool = world.rings.choosing
+	var pick: Vector2i = world.rings.at if choosing else world.map_pick()
 	var picked: bool = pick != world.NOWHERE
 	pen.draw_rect(Rect2(Vector2.ZERO, world.SCREEN), Color(NIGHT, 0.8))
 	Look.panel(pen, Rect2(8, 3, 304, 174))
 	Look.write(pen, Vector2(0, 16), world.Map.NAMES[pick if picked else world.room], world.SCREEN.x, 11,
 		world.IN_COLOR.lightened(0.45) if picked else Look.INK)
 	Look.flourish(pen, Vector2(world.SCREEN.x / 2.0, 22), 60)
-	if world.cheats:
+	if world.cheats and not choosing:
 		for at: Vector2i in world.map.ARRIVE:
 			if not world.rooms.has(at):
 				pen.draw_texture(mist(at), box(at).position, Color(Look.FAINT, 0.5 if at == pick else 0.17))
 	for at: Vector2i in pictures:
-		if world.rooms.has(at):
+		if world.rooms.has(at) and (world.has_map or world.woken.has(at)):
 			var glow := Color.WHITE if at == world.room else OTHERS
 			if at == pick:
 				glow = Color(1.35, 1.25, 1.5)
 			pen.draw_texture(pictures[at], box(at).position, glow)
-	draw_ways_on(pen)
+	if world.has_map:
+		draw_ways_on(pen)
 	for at: Vector2i in world.rooms:
 		var fire: Vector2i = world.map.rest(at)
 		if fire != Vector2i.ZERO and not world.testing():
-			draw_fire(pen, on_paper(at, fire), world.rest == at)
+			draw_ring(pen, on_paper(at, fire) - Vector2(0, 2), world.woken.has(at), world.rest == at)
 	if world.placed:
 		draw_portal(pen, on_paper(world.placed_room, world.placed_at))
+	if choosing:
+		world.rings.draw_choice(pen)
 	draw_you(pen, on_paper(world.room, Vector2(world.pos) + Vector2(world.PW / 2.0, world.PH)))
 
 func on_paper(at: Vector2i, where: Vector2) -> Vector2:
@@ -240,11 +244,18 @@ func draw_ways_on(pen: CanvasItem) -> void:
 				var bright := 0.35 + 0.65 * maxf(sin(world.ticks * 0.09 - k * 0.9), 0.0)
 				pen.draw_rect(Rect2(from + Vector2(way) * (2 + k * 3), Vector2.ONE), Color(Look.INK, bright))
 
-func draw_fire(pen: CanvasItem, foot: Vector2, lit: bool) -> void:
-	pen.draw_rect(Rect2(foot + Vector2(-2, -5), Vector2(5, 6)), Color(NIGHT, 0.7))
-	var tip: int = (world.ticks / 12) % 2
-	pen.draw_rect(Rect2(foot + Vector2(-1, -2), Vector2(3, 2)), FLAME[1 if lit else 2])
-	pen.draw_rect(Rect2(foot + Vector2(0, -4 + (tip if lit else 1)), Vector2(1, 3)), FLAME[0 if lit else 1])
+# A stone ring: hollow until you've woken it, with a flame in the one you come back to.
+func draw_ring(pen: CanvasItem, middle: Vector2, awake: bool, home: bool) -> void:
+	for y in range(-3, 4):
+		for x in range(-3, 4):
+			var far := Vector2(x, y).length()
+			if far < 3.4:
+				var color := Color(NIGHT, 0.85)
+				if far > 1.5 and far < 2.5:
+					color = FLAME[1] if home else world.IN_COLOR.lightened(0.35) if awake else Look.FAINT.darkened(0.35)
+				pen.draw_rect(Rect2(middle + Vector2(x, y), Vector2.ONE), color)
+	if home:
+		pen.draw_rect(Rect2(middle + Vector2(0, -1 + (world.ticks / 12) % 2), Vector2(1, 2)), FLAME[0])
 
 func draw_portal(pen: CanvasItem, middle: Vector2) -> void:
 	for y in range(-3, 4):

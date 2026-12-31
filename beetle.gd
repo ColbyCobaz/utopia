@@ -31,6 +31,25 @@ func _init(the_world, at: Vector2, its_ground := Rect2()) -> void:
 	super(the_world, at, its_ground)
 	bits = [PARTS.S, PARTS.G]
 
+# Any light in a stone nearby is worth more to it than you are. It flies at it, knocks its head
+# on the stone, shakes itself, and tries again.
+const LURED := 90.0
+func hover(dt: float) -> void:
+	var beat := fposmod(life, 2.6)
+	if beat > 1.7:
+		for crack: Dictionary in world.here.cracks:
+			if not crack.has("lure") or crack.broken or Vector2(crack.wall.get_center()).distance_to(nest) > LURED:
+				continue
+			var step: Vector2 = (Vector2(crack.wall.get_center()) - pos).normalized() * (110.0 if beat > 2.0 else -14.0) * dt
+			facing = signf(crack.wall.get_center().x - pos.x)
+			if not blocked(pos + step):
+				pos += step
+			elif crack.get("knock", 0.0) < 0.5 and beat > 2.0:
+				crack.knock = 1.0
+				world.stir_up(pos + step.normalized() * 6.0)
+			return
+	super(dt)
+
 func draw() -> void:
 	var at := pos.floor()
 	if state == STARE:

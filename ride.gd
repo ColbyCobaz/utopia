@@ -82,6 +82,8 @@ func update(dt: float) -> void:
 		plough()
 		if world.leaving() != Vector2i.ZERO:
 			return
+	if world.use_map and world.here.boss != null:
+		scatter()
 	if hits_somebody():
 		crash()
 		return
@@ -91,9 +93,19 @@ func update(dt: float) -> void:
 func hits_somebody() -> bool:
 	if not world.use_map or time < 0.05:
 		return false
-	return world.here.boss != null and world.here.boss.near(middle()) < 9.0 \
+	return world.here.boss != null and world.here.boss.near(middle()) < (16.0 if world.here.boss.state == world.here.boss.COIL else 9.0) \
 		or world.here.bugs.any(func(bug) -> bool: return bug.near(middle()) < 7.0) \
-		or world.here.birds.any(func(bird) -> bool: return bird.pos.distance_to(middle()) < 13.0)
+		or world.here.boss == null and world.here.birds.any(func(bird) -> bool: return bird.pos.distance_to(middle()) < 13.0)
+
+# What the Sand Mother throws is nothing to you while you're the ball.
+func scatter() -> void:
+	for thing in world.here.birds.duplicate():
+		if thing.pos.distance_to(middle()) < 14.0:
+			world.here.birds.erase(thing)
+			world.flash(thing.pos, 40.0, Color("ff9a40"), 0.25)
+			for k in 12:
+				world.feathers.append({"at": thing.pos, "vel": Vector2.from_angle(randf() * TAU) * randf_range(30, 130) + world.vel * 0.3,
+					"time": randf_range(0.2, 0.6), "color": Color("ffb866") if k % 3 else Color("fff2c8")})
 
 # Is it only soft rock in the way? Then bite a hole big enough to fit through.
 func smash(next: Vector2i) -> void:
@@ -127,7 +139,9 @@ func crash() -> void:
 	world.ride = null
 	world.vel = Vector2.ZERO
 	world.rem = Vector2.ZERO
+	world.ramming = true   # for the Sand Mother: this one was you
 	world.blast(middle() + way * 7.0, way, load)
+	world.ramming = false
 
 # No crash: what carried you just falls away, and you keep flying.
 func come_apart() -> void:

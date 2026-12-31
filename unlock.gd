@@ -1,24 +1,20 @@
-# Finding the sticky portal: everything stops, the room goes dark around you,
-# cyan rings gather and burst, and a card says what you can do now.
+# Finding something: everything stops, the room goes dark around you, and light gathers and
+# bursts. No words: the wall behind you shows how it works (signs.gd).
 extends RefCounted
 
 # When each part starts, in ticks (60 = one second).
 const BURST := 44
-const CARD := 58
-const CAN_SKIP := 90     # from here a fresh jump or click closes it
-const DONE := 420        # it closes by itself after this
+const CAN_SKIP := 50     # from here a fresh jump or click closes it
+const DONE := 80         # it closes by itself after this
 
 const DIM := 0.62        # how dark the room gets
 const SPARKS := 14
 
-# What each one is called, how to use it, and its color. %s is the button.
-const GIFTS := {
-	"can_charge": ["Whirling Pocket", "Hold  %s,  let go", "E", Color("ffc95e")],
-	"has_sticky": ["Sticky Portal", "Hold  %s,  let go", "Q", Color("57d8ff")],
-	"can_step": ["The Way Through", "Step into the purple portal", "", Color("b06cff")]}
+# The color each one shines in.
+const GIFTS := {"can_charge": Color("ffc95e"), "has_sticky": Color("57d8ff"), "has_map": Color("f0d890"), "can_step": Color("b06cff")}
 
 var world
-var gift: Array
+var gift: Color
 var time := 0
 var closing := 0
 
@@ -52,7 +48,7 @@ func draw() -> void:
 			var shade := Color(0.03, 0.02, 0.06, DIM * fade * 0.45)
 			pen.draw_rect(Rect2(x, y, center.x - half - x, 1), shade)
 			pen.draw_rect(Rect2(center.x + half, y, end - center.x - half, 1), shade)
-	var cyan: Color = gift[3]
+	var cyan := gift
 	if time < BURST:
 		var t := float(time) / BURST
 		for k in SPARKS:
@@ -67,19 +63,6 @@ func draw() -> void:
 		var out := 1.0 - pow(1.0 - t, 3.0)
 		hoop(center, 10.0 + 70.0 * out, Color(Color.WHITE.lerp(cyan, t), 1.0 - t))
 		hoop(center, 6.0 + 44.0 * out, Color(cyan, 1.0 - t))
-	if time >= CARD:
-		draw_card(pen, center, minf((time - CARD) / 14.0, 1.0) * (1.0 - closing / 15.0))
-
-func draw_card(pen: CanvasItem, center: Vector2, show: float) -> void:
-	# On whichever half of the screen you aren't.
-	var top := 34.0 if center.y - world.view.y > world.SCREEN.y / 2.0 else 104.0
-	var box := Rect2(world.view.x + 62, world.view.y + top, 196, 48)
-	world.Look.panel(pen, box.grow(3), show)
-	line(pen, box, 14, gift[0], 11, Color(gift[3], show))
-	line(pen, box, 34, gift[1] % world.controls.hint(gift[2]) if gift[2] != "" else gift[1], 10, Color(world.Look.INK, show))
-
-func line(pen: CanvasItem, box: Rect2, down: float, text: String, size: int, color: Color) -> void:
-	world.Look.write(pen, box.position + Vector2(0, down), text, box.size.x, size, color)
 
 func hoop(center: Vector2, radius: float, color: Color) -> void:
 	var dots := int(radius * 5.0)

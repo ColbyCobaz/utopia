@@ -6,8 +6,12 @@ const Map := preload("res://map.gd")
 const Bird := preload("res://bird.gd")
 const Death := preload("res://death.gd")
 const Unlock := preload("res://unlock.gd")
+const Signs := preload("res://signs.gd")
+const Rings := preload("res://rings.gd")
 const Intro := preload("res://intro.gd")
 const PauseMenu := preload("res://pause_menu.gd")
+const Fps := preload("res://fps.gd")
+const Terminal := preload("res://terminal.gd")
 const Title := preload("res://title.gd")
 const Scenery := preload("res://scenery.gd")
 const Hero := preload("res://hero.gd")
@@ -62,7 +66,7 @@ const HAND_REACH := 9.0     # how far your hands float out, in pixels
 const HAND_SPEED := 0.4     # how quickly hands move (1 = instantly)
 # Portal settings: tweak these!
 const POCKET := 600          # how much you can carry...
-const POCKET_GROWS := 100    # ...and how much more for every shard you find
+const POCKET_GROWS := 60    # ...and how much more for every shard you find
 const STIR_TIME := 0.45      # hold E this long to whirl everything in your pocket into one ball
 const HANG_TIME := 1.6       # how long that holds you up in the air
 const COMET_SPEED := 300.0   # how fast the ball flies
@@ -165,6 +169,11 @@ var here := {}               # the one you're on
 var save: Save
 var rest := NOWHERE          # the room with the rest spot you come back to
 var rest_time := 0           # ticks since it was lit, for the flare
+var woken := {}               # rooms with a stone ring that you've woken (rings.gd)
+var rings := Rings.new(self)
+var signs := Signs.new(self)   # how things work, on the walls
+var traveled_once := false
+var recalled_once := false    # have you ever called the cyan portal back?
 var at_rest := false         # standing at one now
 var gem_taken := false
 var entry := START           # where you came in, for R
@@ -194,6 +203,7 @@ var bird_shot := false        # one bird per click, and no sand right behind it
 var first_catch := true
 var told_ledge := false
 var map_open := false         # M shows the map
+var has_map := true           # once you've found it
 var map_click := false        # the mouse was already down, so it isn't a new click
 var hands_off := false        # clicks are for the map, until you let go
 var map_key_held := false
@@ -209,6 +219,8 @@ var death: Death = null       # set while you're dying and coming back
 var unlock: Unlock = null     # set while you're being shown what you found
 var intro: Intro = null       # set while you're waking up at the start
 var pause: PauseMenu
+var fps: Fps
+var flying := false           # for testing: through walls, and nothing hurts
 var title: Title = null       # set while the title screen is up
 var stuck_once := false       # have you ever stuck the portal somewhere?
 var can_charge := true        # can you whirl up your pocket and throw it all at once?
@@ -216,6 +228,7 @@ var charged_once := false
 var can_step := true          # can you go in through the purple portal and out of the cyan one?
 var stepped_once := false
 var told_gate := false
+var ramming := false          # what just burst was you, as the ball
 var met_boss := false         # her entrance is shorter once you've seen it
 var heat := {}                # cell -> ticks it's been cooking
 var cooling := {}             # new glass -> ticks until it stops glowing
@@ -296,6 +309,10 @@ func _ready() -> void:
 	ears = Ears.new(self)
 	pause = PauseMenu.new(self)
 	add_child(pause)
+	fps = Fps.new()
+	add_child(fps)
+	if cheats:
+		add_child(Terminal.new(self))   # after the pause menu, so Escape closes this first
 	if save.file == "":
 		hold_mouse(true)
 	scenery = Scenery.new(self)
@@ -403,6 +420,13 @@ func restart_level() -> void:
 	untouchable = 0.0
 	piece = null
 	stuck_once = false
+	recalled_once = false
+	wall_known = false
+	knot_known = false
+	wall_seen = 0
+	knot_seen = 0
+	traveled_once = false
+	woken.clear()
 	charged_once = false
 	stepped_once = false
 	told_gate = false
@@ -415,6 +439,8 @@ func restart_level() -> void:
 	TANK_MAX = POCKET
 	rest = NOWHERE
 	at_rest = false
+	rings.time = -1
+	rings.choosing = false
 	placed = false
 	bolt = NO_BOLT
 	puff_time = 0
@@ -428,6 +454,7 @@ func restart_level() -> void:
 		has_sticky = false
 		can_charge = false
 		can_step = false
+		has_map = false
 		first_catch = true
 		entry = map.start()
 		load_room(Map.START_ROOM)
@@ -444,15 +471,8 @@ func build_room() -> void:
 		build_sand_room()
 	send_to_start()
 	caught_time = 0.0
-	tank = 0
-	tank_wet = 0
-	tank_water = 0
-	stuff.fill(0)
-	stir = 0.0
-	burning = 0.0
+	pour_away()
 	comets.clear()
-	shoot_kind = SAND
-	caught.clear()
 	clear_grains()
 	heat.clear()
 	cooling.clear()
@@ -463,6 +483,51 @@ func build_room() -> void:
 		out_open = 0.0
 		placed = false
 	bolt = NO_BOLT
+
+func pour_away() -> void:
+	tank = 0
+	tank_wet = 0
+	tank_water = 0
+	stuff.fill(0)
+	stir = 0.0
+	burning = 0.0
+	shoot_kind = SAND
+	caught.clear()
+
+# What a ring takes. Anything alive in there goes back to where it came from.
+func empty_pocket() -> void:
+	for bird: Bird in caught:
+		if bird.lair != null:
+			bird.go_home()
+	pour_away()
+
+# You step out of another ring. Every room is as you left it, and so is your portal.
+func arrive_at_ring(at: Vector2i) -> void:
+	if bolt == BOLT_OUT:
+		stick_portal()
+	bolt = NO_BOLT
+	puff_time = 0
+	for g in fly_pos.size():
+		land(Vector2i(fly_pos[g]), fly_kind[g])
+	clear_grains()
+	settle_far()
+	here.cells = cells.duplicate()
+	feathers.clear()
+	kicked = false
+	load_room(at)
+	@warning_ignore("integer_division")
+	pos = map.rest(at) - Vector2i(PW / 2, PH)
+	vel = Vector2.ZERO
+	rem = Vector2.ZERO
+	entry = pos
+	climb_out()
+	rest = at
+	rest_time = 0
+	at_rest = true
+	made_whole()
+	piece = null
+	save.due = true
+	camera.cut()
 
 # Back at the last rest spot you lit (or the very start), with the room you were in put
 # back as it was. You keep everything you've opened, broken and found.
@@ -493,7 +558,7 @@ func by_the_fire() -> bool:
 	var spot: Vector2i = map.rest(room) if use_map and rest == room and is_same(here, rooms[room]) else Vector2i.ZERO
 	return spot != Vector2i.ZERO and absf(mouth().x - spot.x) < FIRE_SAFE and absf(mouth().y - spot.y + 7) < 34.0
 
-# Walking up to a rest spot lights it, and that's where you come back from now on.
+# Walking up to a ring wakes it, and that's where you come back from now on.
 func update_rest() -> void:
 	rest_time += 1
 	var spot: Vector2i = map.rest(room)
@@ -506,8 +571,11 @@ func update_rest() -> void:
 				feathers.append({"at": Vector2(spot) - Vector2(0, 17), "vel": Vector2(randf_range(-30, 30), randf_range(-75, -25)),
 					"time": randf_range(0.4, 0.9), "color": Color("ffd070") if k % 2 else Color("ff9a40")})
 		rest = room
+		woken[room] = true
 		save.due = true
 	if near:
+		if rings.can_go() and (not traveled_once or tip_time <= 0.0):
+			show_tip("S", 0.4)
 		made_whole()   # a rest by the fire puts you back together
 		piece = null
 	at_rest = near
@@ -543,6 +611,7 @@ func load_room(at: Vector2i) -> void:
 	ride = null
 	swallowed = null
 	room = at
+	at_rest = false
 	if not rooms.has(at):
 		here = map.build(at)
 		rooms[at] = here
@@ -552,6 +621,8 @@ func load_room(at: Vector2i) -> void:
 		cells = here.cells
 		set_size(here.size)
 	camera.cut()
+	for mend in here.get("mends", []):
+		mend.whole()
 	gem = here.gem
 	comets.clear()
 	heat.clear()
@@ -723,7 +794,7 @@ func drop_piece(from: Vector2) -> void:
 
 # You start again from where you came in, with the room put back as it was.
 func die(way: Vector2) -> void:
-	if death != null or won or ending != null or untouchable > 0.0:
+	if death != null or won or ending != null or untouchable > 0.0 or flying:
 		return
 	if wounded <= 0.0:
 		get_hurt(way)   # the first one you get away with
@@ -817,22 +888,15 @@ func bird_hit(at: Vector2, way: Vector2) -> bool:
 	return soft or cracks.any(func(c: Dictionary) -> bool: return c.broken)
 
 var by_creature := false     # what's hitting right now was alive, or thrown like it
-func clear_line(from: Vector2, to: Vector2, until: Rect2i) -> bool:
-	for k in 24:
-		if until.has_point(Vector2i(from.floor())):
-			return true
-		if k > 1 and is_hard(material(from)):
-			return false
-		from = from.move_toward(to, 1.0)
-	return false
 
 func break_cracks(at: Vector2, way: Vector2, near: float) -> bool:
 	var broke := false
 	for crack: Dictionary in here.cracks:
 		var wall: Rect2i = crack.wall
-		if crack.broken or not Rect2(wall).grow(near).has_point(at):
-			continue
-		if crack.has("orb") and not (by_creature and clear_line(at, Vector2(wall.get_center()), wall)):
+		if crack.has("orb"):   # anything alive that hits the inside of its hole will do
+			if crack.broken or not by_creature or not crack.zone.has_point(Vector2i(at.floor())):
+				continue
+		elif crack.broken or not Rect2(wall).grow(near).has_point(at):
 			continue
 		crack.broken = true
 		save.due = true
@@ -877,7 +941,7 @@ func change_screen(way: Vector2i) -> void:
 	else:
 		spot.y = home.position.y - 1 if way.y < 0 else home.end.y
 	var next: Vector2i = map.room_at(spot)
-	if next == NOWHERE:
+	if next == NOWHERE or (flying and testing()):
 		pos -= way * 3
 		return
 	# Leaving while the portal's still flying? It lands behind you.
@@ -909,13 +973,17 @@ func change_screen(way: Vector2i) -> void:
 		piece.trail.clear()
 	if way == Vector2i.UP:
 		entry.y = H - 8 - PH  # start again on the ledge, not in the hole
-	if way.x != 0:
+	if way.x != 0 and not flying:
 		climb_out()
+	if flying and hits_stone(entry):   # you came in through a wall: start again from somewhere real
+		entry = map.arrive(room)
 	camera.cut()
+	if away() and not recalled_once:
+		show_tip("F", 3.0)
 
 # For testing: jump straight to any area, as you last left it. Your pocket comes along.
 func teleport(at: Vector2i) -> void:
-	if unlock != null:
+	if unlock != null or rings.busy():
 		return
 	stop_intro()
 	ending = null
@@ -1035,9 +1103,12 @@ func update_map(dt: float) -> void:
 				feathers.append({"at": shard.at, "vel": Vector2.from_angle(randf() * TAU) * randf_range(20, 110),
 					"time": randf_range(0.4, 1.1), "color": Color("ffe08a") if k % 3 else Color.WHITE})
 	tip_time -= dt
-	# Until you've tried it once, keep showing which button.
+	# The button for what you've just found, until you've tried it.
+	portal_age = portal_age + 1 if placed else 0
 	if has_sticky and not stuck_once:
 		show_tip("Q", 0.5)
+	elif has_sticky and not recalled_once and portal_age > 150:   # and how you get it back
+		show_tip("F", 0.5)
 	elif can_charge and not charged_once and tank > 0:
 		show_tip("E", 0.5)
 	elif can_step and not stepped_once and placed and not away():
@@ -1048,7 +1119,10 @@ func update_map(dt: float) -> void:
 	for sign: Dictionary in here.signs:
 		if not get("did_" + sign.what) and sign.area.has_point(pos):
 			show_tip(sign.what, 0.3)
+	fill_hives()
 	run_flows()
+	if ticks % 20 == 7:
+		drop_crumbs()
 	for mark: Array in here.get("marks", []):   # restarting puts you back at the puzzle you're on
 		if mark[0].has_point(pos):
 			entry = mark[1]
@@ -1061,6 +1135,11 @@ func update_map(dt: float) -> void:
 # A little picture of a button over your head. No words.
 var tip := ""
 var tip_time := 0.0
+var wall_known := false      # you've got past her when she stood up like a wall...
+var wall_seen := 0           # how often she has tried each on you
+var knot_seen := 0
+var knot_known := false      # ...and knocked her off the basin (see trial.gd)
+var portal_age := 0          # ticks since you left your portal somewhere
 var did_suck := false
 var did_shoot := false
 var did_dig := false
@@ -1076,6 +1155,8 @@ func draw_gift() -> void:
 			var out := 1.0 + 5.5 * fposmod(k * 0.618, 1.0)
 			var spot := at + Vector2.from_angle(k * 2.4 + ticks * (0.26 - out * 0.018)) * out
 			pen.draw_rect(Rect2(spot.floor(), Vector2.ONE), FLYING[SAND].lightened(0.35) if k % 4 == 0 else FLYING[SAND])
+	elif here.gift == "has_map":
+		draw_map_gift(at)
 	elif here.gift == "can_step":   # two rings, and something small going from one to the other
 		for side in 2:
 			var middle := at + Vector2(-5 + side * 10, 0)
@@ -1085,6 +1166,20 @@ func draw_gift() -> void:
 				pen.draw_rect(Rect2((middle + way).floor(), Vector2.ONE), (IN_COLOR if side == 0 else OUT_COLOR).lightened(0.45 * bright))
 		var part := fposmod(ticks / 50.0, 1.0)
 		pen.draw_rect(Rect2((at + Vector2(-5 + 10 * part, -1)).floor(), Vector2(1, 2)), Color(1, 1, 1, sin(part * PI)))
+
+# A folded sheet of old paper, with a way drawn on it that keeps being drawn again.
+func draw_map_gift(at: Vector2) -> void:
+	for fold in 3:
+		var drop := fold % 2
+		var paper := Color("e8d3a0") if drop == 0 else Color("c4a872")
+		pen.draw_rect(Rect2(at + Vector2(-6 + fold * 4, -4 + drop), Vector2(4, 8)), paper)
+		pen.draw_rect(Rect2(at + Vector2(-6 + fold * 4, 3 + drop), Vector2(4, 1)), paper.darkened(0.25))
+	var way := [[-5, 1], [-4, 1], [-3, 0], [-2, 0], [-1, 0], [0, -1], [1, -1], [2, -1], [3, -2]]
+	var drawn := int(ticks / 7.0) % 20
+	for k in mini(drawn, way.size()):
+		pen.draw_rect(Rect2(at + Vector2(way[k][0], way[k][1]), Vector2.ONE), Color("7a4a34"))
+	if drawn >= way.size():
+		pen.draw_rect(Rect2(at + Vector2(3, -3), Vector2(2, 2)), Color("c0483c"))
 
 func draw_tip() -> void:
 	var clear := clampf(tip_time * 5.0, 0.0, 1.0)
@@ -1129,6 +1224,39 @@ func draw_pad_tip(spot: Vector2, name_of: String, clear: float) -> void:
 		Look.key(pen, box.position + Vector2(2 + k * 6 + (0.0 if name_of.length() > 1 else 1.0), 2), name_of[k], Color(Look.SHADOW, clear))
 
 # --- Springs, and other things that never quite run dry ---
+# Lava that cooled in mid-air would hang there. A bit of it that isn't holding on to
+# anything breaks up instead.
+const CRUMB := 30      # bigger pieces than this stay
+func drop_crumbs() -> void:
+	var seen := {}
+	var i := cells.find(OBSIDIAN)
+	var looked := 0
+	while i >= 0 and looked < 4000:
+		looked += 1
+		if not seen.has(i) and cells[i + W] in [EMPTY, WATER, WET, SAND, STEAM]:
+			var piece: Array[int] = [i]
+			var own := {i: true}
+			var held := false
+			var k := 0
+			while k < piece.size() and not held:
+				for next: int in [piece[k] - 1, piece[k] + 1, piece[k] - W, piece[k] + W, piece[k] - W - 1, piece[k] - W + 1, piece[k] + W - 1, piece[k] + W + 1]:
+					var mat := cells[next]
+					if mat == OBSIDIAN and not own.has(next):
+						own[next] = true
+						piece.append(next)
+					elif mat == LAVA or (mat != OBSIDIAN and is_hard(mat)):
+						held = true
+				held = held or piece.size() > CRUMB
+				k += 1
+			seen.merge(own)
+			if not held:
+				for bit in piece:
+					cells[bit] = EMPTY
+					if randf() < 0.3:
+						@warning_ignore("integer_division")
+						feathers.append({"at": Vector2(bit % W, bit / W), "vel": Vector2(randf_range(-25, 25), 20), "time": randf_range(0.3, 0.7), "color": COLORS[OBSIDIAN]})
+		i = cells.find(OBSIDIAN, i + 1)
+
 func run_flows() -> void:
 	for flow: Dictionary in here.flows:
 		if ticks % 30 == 0 or not flow.has("full"):
@@ -1138,6 +1266,8 @@ func run_flows() -> void:
 				# Only what's in its own pool counts. Too much elsewhere? Then that seeps back.
 				flow.crowded = flow.full
 				flow.full = count_in(flow.home, flow.mat) >= flow.fills
+		if flow.has("after") and here.doors[flow.after].open == 0:   # only once that door is open
+			continue
 		if flow.full or ticks % int(flow.every) != 0:
 			continue
 		var i: int = flow.at.y * W + flow.at.x + (randi() % int(flow.wide) - int(flow.wide) / 2 if flow.has("wide") else 0)
@@ -1288,10 +1418,10 @@ func update_doors() -> void:
 				d.open = 1
 				save.due = true
 				thump(16)
-		elif d.has("plate") and d.open == 0:   # stand on it
-			if here == rooms.get(room) and on_ground() and d.plate.intersects(Rect2i(pos, Vector2i(PW, PH))):
-				d.open = 1
-				thump(16)
+		elif d.has("plate") and d.open == 0 and standing_in(d.plate):
+			d.open = 1
+			save.due = true
+			thump(16)
 		elif d.has("gate"):
 			update_gate(d)
 		elif d.open == 0 and d.need > 0 and in_cup(d) >= d.need and (has_sticky or not d.has("seal")):
@@ -1304,6 +1434,77 @@ func update_doors() -> void:
 			# Slides up out of the way, one row at a time.
 			fill(d.door.position.x, d.door.end.y - d.open, d.door.size.x, 1, EMPTY)
 			d.open += 1
+
+# Where beetles are kept there's always another, until the light they want is out.
+func fill_hives() -> void:
+	for hive: Dictionary in here.get("hives", []):
+		var some: bool = here.cracks[hive.crack].broken or not caught.is_empty() \
+			or here.birds.any(func(b: Bird) -> bool: return hive.area.grow(12.0).has_point(b.pos))
+		hive.empty = 0 if some else hive.get("empty", 0) + 1
+		if hive.empty > 150:
+			hive.empty = 0
+			var fresh: Bird = map.Beetle.new(self, hive.at, hive.area)
+			here.birds.append(fresh)
+			stir_up(hive.at)
+			for k in 10:
+				feathers.append({"at": hive.at, "vel": Vector2.from_angle(randf() * TAU) * randf_range(10, 50),
+					"time": randf_range(0.3, 0.8), "color": fresh.bits[k % 2]})
+
+# A light that only something alive can put out. Sparks drift out of it to where it can be
+# reached from. Have something alive in your pocket, and they turn round and go in.
+func draw_orb(on: CanvasItem, crack: Dictionary) -> void:
+	crack.knock = maxf(crack.get("knock", 0.0) - 0.03, 0.0)
+	crack.wake = move_toward(crack.get("wake", 0.0), 1.0 if not caught.is_empty() else crack.knock, 0.06)
+	var wake: float = crack.wake
+	var middle := Vector2(crack.wall.get_center())
+	var beat := 0.5 + 0.5 * sin(ticks * (0.07 + 0.16 * wake))
+	on.draw_circle(middle, 5.0 + 2.5 * wake * beat, Color(IN_COLOR, 0.25 + 0.15 * beat))
+	on.draw_circle(middle, 3.0 + wake * beat, IN_COLOR.lightened(0.35 * wake))
+	on.draw_rect(Rect2(middle + Vector2(0, -2), Vector2(1, 1)), Color.WHITE)
+	var path: Array = crack.path
+	var whole := 0.0
+	for k in path.size() - 1:
+		whole += path[k].distance_to(path[k + 1])
+	var turned: float = crack.get("turned", 0.0) + lerpf(-0.0035, 0.014, wake if not caught.is_empty() else 0.0)
+	crack.turned = turned
+	for k in 11:
+		var along := fposmod(k / 11.0 - turned, 1.0)
+		var left := along * whole
+		var spot := middle
+		for n in path.size() - 1:
+			var long: float = path[n].distance_to(path[n + 1])
+			if left <= long:
+				spot = path[n].lerp(path[n + 1], left / long)
+				break
+			left -= long
+		spot += Vector2(sin(k * 2.4 + ticks * 0.05), cos(k * 1.7 + ticks * 0.04)) * 1.6
+		on.draw_rect(Rect2(spot.floor(), Vector2.ONE), Color(IN_COLOR.lightened(0.4), (0.35 + 0.6 * wake) * sin(minf(along * 1.15 + 0.1, 1.0) * PI)))
+
+# A sheet of old magic, still holding the water where they left it: a thin bright line between
+# two stones, with their writing running down it. It bends round you when you step through.
+func draw_force(on: CanvasItem, line: Rect2i) -> void:
+	var x := float(line.position.x)
+	var you := mouth()
+	for end: int in [line.position.y, line.end.y - 3]:
+		on.draw_rect(Rect2(x - 4, end, 9, 3), Color("4a4460"))
+		on.draw_rect(Rect2(x - 4, end, 9, 1), Color("9a90b8"))
+		on.draw_rect(Rect2(x - 1, end + 1, 3, 1), IN_COLOR.lightened(0.4 + 0.2 * sin(ticks * 0.06)))
+	for y in range(line.position.y + 3, line.end.y - 3):
+		var close := maxf(1.0 - Vector2(x, y).distance_to(you) / 20.0, 0.0)
+		var bow := roundf(sin(y * 0.22 - ticks * 0.07) * 0.8 + signf(you.x - x) * -5.0 * close * close)
+		var shine := 0.5 + 0.5 * sin(y * 0.45 + ticks * 0.09)
+		on.draw_rect(Rect2(x + bow - 3, y, 7, 1), Color(IN_COLOR, 0.08 + 0.12 * close))
+		on.draw_rect(Rect2(x + bow - 1, y, 3, 1), Color(IN_COLOR.lightened(0.2), 0.22 + 0.14 * shine))
+		on.draw_rect(Rect2(x + bow, y, 1, 1), Color(IN_COLOR.lightened(0.6), 0.60 + 0.35 * shine))
+	for k in 4:
+		var along := fposmod(k / 4.0 + ticks * 0.0016, 1.0)
+		var spot := Vector2(x + 3, line.position.y + 5 + along * (line.size.y - 12)).floor()
+		var ink := Color(IN_COLOR.lightened(0.55), 0.8 * sin(along * PI))
+		on.draw_rect(Rect2(spot, Vector2(1, 4)), ink)
+		on.draw_rect(Rect2(spot + Vector2(1, k % 3), Vector2(2, 1)), ink)
+
+func standing_in(area: Rect2i) -> bool:
+	return here == rooms.get(room) and on_ground() and area.intersects(Rect2i(pos, Vector2i(PW, PH)))
 
 # A slab that's only gone while water runs somewhere else, in another room. Be on it when
 # that happens. Once you've been through, it stays open.
@@ -1355,7 +1556,11 @@ func draw_secret(d: Dictionary) -> void:
 		draw_rect(Rect2(d.cup.position.x, d.cup.end.y - 1, d.cup.size.x, 1), color if lit > 0.0 else color.darkened(0.4))
 	elif d.has("moon"):
 		lit = 1.0 if d.on or d.locked else 0.0
+	elif d.has("gate"):
+		lit = 1.0 if d.running > 0 or d.locked else 0.0
 	elif d.has("plate"):   # sinks in once you've stood on it
+		if d.need > 0 and d.open == 0:
+			lit = clampf(float(in_cup(d)) / d.need, 0.0, 1.0)
 		var up := 0.0 if d.open > 0 else 1.0
 		draw_rect(Rect2(d.plate.position.x + 2, d.plate.end.y - up, d.plate.size.x - 4, 1), color.lightened(0.3) if d.open > 0 else color)
 	elif not d.has("orb") and d.open == 0:
@@ -1377,7 +1582,16 @@ func update_gate(d: Dictionary) -> void:
 		d.running = GATE_WAIT
 	else:
 		d.running = maxi(d.running - 1, 0)
-	if seen and not d.locked and d.open > 0 and pos.x >= door.end.x:
+	if ticks % 3 == 0:   # anything else goes down too, so it can't clog
+		for kind in LOOSE:
+			if kind != d.kind:
+				drink(d.cup, kind)
+	if d.has("latch"):   # in the floor: it's open for good once you've stood under it
+		if not d.locked and standing_in(d.latch):
+			d.locked = true
+			save.due = true
+			thump(12)
+	elif seen and not d.locked and d.open > 0 and (pos.x + PW <= door.position.x if d.has("back") else pos.x >= door.end.x):
 		d.locked = true
 		save.due = true
 	if d.locked or d.running > 0:
@@ -1436,13 +1650,12 @@ func in_sky(at: Vector2i, where: Dictionary) -> bool:
 	return false
 
 func draw_map() -> void:
+	for mend in here.get("mends", []):
+		mend.draw(self)
 	for crack: Dictionary in here.cracks:
 		if crack.has("orb"):
 			if not crack.broken:
-				var middle: Vector2 = Vector2(crack.wall.get_center())
-				draw_circle(middle, 4.5, Color(IN_COLOR, 0.25 + 0.1 * sin(ticks * 0.07)))
-				draw_circle(middle, 3.0, IN_COLOR)
-				draw_rect(Rect2(middle + Vector2(0, -2), Vector2(1, 1)), Color.WHITE)
+				pass   # drawn over the dark: see draw_flying()
 			continue
 		if not crack.broken:
 			var wall: Rect2i = crack.wall
@@ -1470,8 +1683,13 @@ func draw_map() -> void:
 		draw_rect(Rect2(ledge.position, Vector2(ledge.size.x, 1)), Color("c08a52"))
 		for x in range(ledge.position.x + 1, ledge.end.x, 4):
 			draw_rect(Rect2(x, ledge.position.y + 1, 2, 1), Color("6e4630"))
+		if here.boss == null:   # pegs that hold it up
+			for x: int in [ledge.position.x + 1, ledge.end.x - 3]:
+				draw_rect(Rect2(x, ledge.position.y + 1, 2, 3), Color("5a3a2a"))
 	for d: Dictionary in here.doors:
 		if d.has("bars"):
+			if d.open == 0:
+				draw_bars(Rect2i(858, 250, 4, 72))
 			continue
 		# The cup and door share a color: blue wants water, gold wants sand.
 		var color := COLORS[d.kind].lightened(0.2)
@@ -1486,18 +1704,49 @@ func draw_map() -> void:
 			draw_gate(d, color)
 			continue
 		if d.open == 0:
-			draw_rect(Rect2(d.door).grow(-2), color.darkened(0.25))
+			draw_slab(Rect2(d.door), color)
 			var full := clampf(float(in_cup(d)) / d.need, 0.0, 1.0)
 			draw_rect(Rect2(cup.position.x, cup.position.y - 4, cup.size.x, 2), Color(color, 0.25))
 			draw_rect(Rect2(cup.position.x, cup.position.y - 4, roundf(cup.size.x * full), 2), color)
 		for x in range(cup.position.x - 2, cup.end.x + 2, 2):
 			draw_rect(Rect2(x, cup.end.y, 1, 1), color)
+	for grate: Rect2i in here.get("grates", []):
+		draw_bars(grate)
 	for i: int in heat:
 		var done := float(heat[i]) / (MELT_TICKS if cells[i] == SAND else DRY_TICKS)
 		draw_rect(Rect2(i % W, i / W, 1, 1), Color(1.0, 0.45 + 0.4 * done, 0.2, 0.3 + 0.6 * done))
 	for i: int in cooling:
 		var left := float(cooling[i]) / COOL_TICKS
 		draw_rect(Rect2(i % W, i / W, 1, 1), Color(1.0, 0.35 + 0.55 * left, 0.15 + 0.4 * left * left, left))
+
+# Rods between the crossbars, so you can see it's a grate. They're thin: portals and sand go through.
+func draw_bars(box: Rect2i) -> void:
+	for x: int in [box.position.x, box.end.x - 1]:
+		draw_rect(Rect2(x, box.position.y, 1, box.size.y), Color("a08c98") if x > box.position.x else Color("6a5a70"))
+	for y in range(box.position.y + 12, box.end.y - 1, 15):
+		draw_rect(Rect2(box.position.x - 1, y, box.size.x + 2, 2), Color("8a7484"))
+		draw_rect(Rect2(box.position.x - 1, y, box.size.x + 2, 1), Color("c4b0b8"))
+
+# A door: one thick slab, framed, with the color of what it wants set into the middle.
+func draw_slab(box: Rect2, color: Color) -> void:
+	box = box.grow(-1)
+	var stone_color := Color("6a6470").lerp(color, 0.30)
+	draw_rect(box, stone_color.darkened(0.45))
+	draw_rect(Rect2(box.position, Vector2(box.size.x, 1)), stone_color.lightened(0.35))
+	draw_rect(Rect2(box.end.x - 1, box.position.y, 1, box.size.y), stone_color.lightened(0.12))
+	draw_rect(Rect2(box.position.x, box.end.y - 1, box.size.x, 1), stone_color.darkened(0.7))
+	if box.size.x < 7 or box.size.y < 7:
+		return
+	draw_rect(box.grow(-2), stone_color.darkened(0.12))
+	draw_rect(Rect2(box.position + Vector2(2, 2), Vector2(1, box.size.y - 4)), stone_color.darkened(0.55))
+	draw_rect(Rect2(box.position + Vector2(2, 2), Vector2(box.size.x - 4, 1)), stone_color.darkened(0.55))
+	var middle := box.get_center().floor()
+	for y in range(int(box.position.y) + 8, int(box.end.y) - 4, 9):   # seams
+		if absf(y - middle.y) > 5.0:
+			draw_rect(Rect2(box.position.x + 3, y, box.size.x - 5, 1), stone_color.darkened(0.42))
+	for y in range(-3, 4):
+		var half := 3 - absi(y)
+		draw_rect(Rect2(middle + Vector2(-half, y), Vector2(half * 2 + 1, 1)), color if y > -1 else color.lightened(0.3))
 
 # A line of lamps runs from the drain to the gate, and lights up with the water.
 func draw_gate(d: Dictionary, color: Color) -> void:
@@ -1515,7 +1764,7 @@ func draw_gate(d: Dictionary, color: Color) -> void:
 			draw_rect(Rect2(x, 171, 2, 1), Color.WHITE if pulse else color if on else color.darkened(0.55))
 	var left: int = door.size.y - d.open
 	if left > 4:
-		draw_rect(Rect2(door.position.x + 2, door.position.y + 2, door.size.x - 4, left - 4), color if on else color.darkened(0.25))
+		draw_slab(Rect2(door.position.x, door.position.y, door.size.x, left), color.lightened(0.3) if on else color)
 
 # A round lock of gold in the floor. It wakes up as its bowl fills, and lets go.
 func draw_seal(d: Dictionary) -> void:
@@ -1543,7 +1792,7 @@ func draw_seal(d: Dictionary) -> void:
 # --- The big map (how it looks is in atlas.gd) ---
 func update_big_map() -> void:
 	var pressed := controls.open_map()
-	if pressed and not map_key_held:
+	if pressed and not map_key_held and has_map:
 		map_open = not map_open
 		if map_open:
 			atlas.open_up()
@@ -1620,6 +1869,10 @@ func _physics_process(dt: float) -> void:
 	if ending != null:
 		watching(dt)
 		return
+	if rings.busy():
+		rings.update(dt)
+		save.update()
+		return
 	if cheats:
 		use_cheats()
 
@@ -1655,6 +1908,8 @@ func _physics_process(dt: float) -> void:
 	if controls.recall():
 		if placed:
 			recall_portal()
+			recalled_once = true
+			save.due = true
 		elif bolt == BOLT_OUT:
 			bolt = BOLT_BACK
 			bolt_speed = ZOOP_START
@@ -1739,12 +1994,17 @@ func _physics_process(dt: float) -> void:
 			come_out()
 	else:
 		step_speed = maxf(vel.length(), step_speed - STEP_FORGETS * dt)
-		if ride != null:
+		if flying:
+			fly_about(dt)
+		elif ride != null:
 			ride.update(dt)
 		else:
 			move_player(dt)
-		step_through(sucking)
+		if not flying:
+			step_through(sucking)
 	if use_map:
+		for mend in here.get("mends", []):
+			mend.update()
 		update_birds(dt)
 		update_creatures(dt)
 		if here.boss != null:
@@ -1752,6 +2012,7 @@ func _physics_process(dt: float) -> void:
 		move_feathers(dt)
 		update_map(dt)
 		update_big_map()
+		rings.listen()
 		shake = maxi(shake - 1, 0)
 	if gem.has_area() and gem.intersects(Rect2i(pos, Vector2i(PW, PH))):
 		if use_map and not testing() and not gem_taken:
@@ -2360,10 +2621,10 @@ func feel_heat(dt: float) -> void:
 # or an empty array if sand is in the way or there's no flat stone to stick to.
 func find_surface(dir: Vector2) -> Array:
 	var at := mouth()
-	for k in 800:
+	for k in 2400:   # right across any room
 		var next := at + dir * 0.5
 		var mat := material(next)
-		if is_grain(mat) or mat == GLASS:   # nothing sticks to glass
+		if is_grain(mat) or mat == GLASS or in_mend(next):   # nothing sticks to glass, or gets through living stone
 			return []
 		if not is_wall(mat):
 			at = next
@@ -2382,6 +2643,9 @@ func find_surface(dir: Vector2) -> Array:
 				return [spot, facing]
 		return []
 	return []
+
+func in_mend(at: Vector2) -> bool:
+	return use_map and here.get("mends", []).any(func(mend) -> bool: return mend.wall.has_point(Vector2i(at)))
 
 func surface_fits(spot: Vector2, facing: Vector2) -> bool:
 	if in_veil(int(spot.x - facing.x), int(spot.y - facing.y)):
@@ -2417,8 +2681,8 @@ func throw_bolt(kind: int, target: Vector2) -> void:
 # Where a straight line this way first hits stone or sand.
 func aim_hit(dir: Vector2) -> Vector2:
 	var at := mouth()
-	for k in 400:
-		if is_hard(material(at + dir)) or is_grain(material(at + dir)):
+	for k in 1200:
+		if is_hard(material(at + dir)) or is_grain(material(at + dir)) or in_mend(at + dir):
 			break
 		at += dir
 	return at
@@ -2559,7 +2823,7 @@ func spit_path(dir: Vector2, from := exit_point(dir)) -> PackedVector2Array:
 		var parts := ceili(maxf(absf(step.x), absf(step.y)))
 		for k in parts:
 			var next := at + step / parts
-			var mat := cells[int(next.y) * W + int(next.x)]
+			var mat := material(next)
 			if is_hard(mat) or is_grain(mat) or (is_fluid(mat) and is_fluid(shoot_kind) and speed.y > 0.0):
 				path.append(at)
 				return path
@@ -2592,6 +2856,9 @@ func move_grains(dt: float) -> void:
 		var parts := ceili(maxf(absf(step.x), absf(step.y)))
 		for k in parts:
 			var next := fly_pos[g] + step / parts
+			if next.x < 0.0 or next.y < 0.0 or next.x >= W or next.y >= H:   # shot on your way out of the room
+				drop_grain(g)
+				break
 			var mat := cells[int(next.y) * W + int(next.x)]
 			if kind == OIL and (mat == FIRE or mat == LAVA):   # a jet of oil through a flame
 				kind = FIRE
@@ -2845,11 +3112,11 @@ func is_fluid(mat: int) -> bool:
 func testing() -> bool:
 	return not main_level.is_empty()
 
-const KEPT: Array[String] = ["rooms", "room", "pos", "entry", "has_sticky", "stuck_once", "can_charge", "charged_once", "can_step", "stepped_once", "tank", "tank_wet",
+const KEPT: Array[String] = ["rooms", "room", "pos", "entry", "has_sticky", "stuck_once", "can_charge", "charged_once", "can_step", "stepped_once", "has_map", "tank", "tank_wet",
 	"tank_water", "stuff", "shoot_kind", "kind_before", "placed", "placed_at", "placed_dir", "placed_room", "won"]
 
 func go_testing(at: Vector2i) -> void:
-	if death != null or unlock != null:
+	if death != null or unlock != null or rings.busy():
 		return
 	stop_intro()
 	settle_far()
@@ -2862,7 +3129,7 @@ func go_testing(at: Vector2i) -> void:
 	main_level.caught = caught.duplicate()
 	rooms = {}
 	placed = false
-	for what: String in ["has_sticky", "stuck_once", "can_charge", "charged_once", "can_step", "stepped_once"]:
+	for what: String in ["has_sticky", "stuck_once", "can_charge", "charged_once", "can_step", "stepped_once", "has_map"]:
 		set(what, true)
 	open_test(at)
 
@@ -2938,6 +3205,8 @@ func hits_wet_roof() -> bool:
 	return count >= 3
 
 func on_ground() -> bool:
+	if flying:
+		return false
 	return hits_stone(pos + Vector2i.DOWN) or sand_in_row(pos.y + PH) or on_ledge()
 
 # Ledges only hold you up from above, and not while you press down.
@@ -3064,6 +3333,38 @@ func move_player(dt: float) -> void:
 		pos = next
 		if leaving() != Vector2i.ZERO:
 			return
+
+# --- Flying through walls, for testing: type  fly  in the terminal ---
+const FLY_SPEED := 170.0     # pixels a second
+const FLY_FAST := 480.0      # and with Shift held
+func fly(on: bool) -> void:
+	flying = on
+	vel = Vector2.ZERO
+	rem = Vector2.ZERO
+	recoil = 0.0
+	kicked = false
+	ride = null
+	passing = null
+	if not on:
+		pos = nearest_room(pos)
+
+func fly_about(dt: float) -> void:
+	vel = controls.fly() * (FLY_FAST if controls.hurry() else FLY_SPEED)
+	rem += vel * dt
+	var steps := Vector2i(rem)
+	rem -= Vector2(steps)
+	jump_was_held = true
+	pos = (pos + steps).clamp(Vector2i(2, 2), Vector2i(W - PW - 2, H - PH - 3))   # the edges lead to the next room
+
+# The closest spot where you're not inside a wall.
+func nearest_room(from: Vector2i) -> Vector2i:
+	var inside := Rect2i(4, 4, W - PW - 7, H - PH - 8)
+	for far in maxi(W, H):
+		for k in range(-far, far + 1):
+			for spot: Vector2i in [from + Vector2i(k, -far), from + Vector2i(k, far), from + Vector2i(-far, k), from + Vector2i(far, k)]:
+				if inside.has_point(spot) and not hits_stone(spot):
+					return spot
+	return map.arrive(room)
 
 # --- Hands: just for looks, they never change what the portals do ---
 # One hand works the sucking portal, the other the shooting one. Each takes its
@@ -3220,6 +3521,14 @@ func _draw() -> void:
 
 # Drawn over the darkness, so you never lose sight of what's in the air.
 func draw_flying(on: CanvasItem) -> void:
+	if here.get("boss") != null:
+		here.boss.trial.draw_echo(on)
+	if use_map and not testing():
+		for crack: Dictionary in here.cracks:
+			if crack.has("orb") and not crack.broken:
+				draw_orb(on, crack)
+		for line: Rect2i in here.get("forces", []):
+			draw_force(on, line)
 	for g in fly_pos.size():
 		draw_grain(on, g)
 	for k in pulled.size():
@@ -3264,7 +3573,7 @@ func draw_hud() -> void:
 	in_world(true)
 	if use_map and pickup_here():
 		draw_gift()
-	if not won and death == null and unlock == null and ending == null:
+	if not won and death == null and unlock == null and ending == null and not rings.going():
 		draw_aim()
 		if tip_time > 0.0:
 			draw_tip()
@@ -3288,13 +3597,17 @@ func draw_hud() -> void:
 		in_world(true)
 		unlock.draw()
 		in_world(false)
+	if rings.going():
+		in_world(true)
+		rings.draw_going()
+		in_world(false)
 	if map_open:
 		atlas.draw(pen)
 	if caught_time > 0.0:
 		Look.write(pen, Vector2(0, 40), "Caught!", SCREEN.x, 16)
 	if won:
 		Look.write(pen, Vector2(0, 44), "You got through!", SCREEN.x, 16)
-	if not get_tree().paused and death == null and unlock == null and ending == null:
+	if not get_tree().paused and death == null and unlock == null and ending == null and not rings.going():
 		in_world(true)
 		draw_cursor()
 		in_world(false)

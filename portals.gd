@@ -13,6 +13,7 @@ var scenery
 var copy: BackBufferCopy
 var copy_again: BackBufferCopy   # so the cyan one can also bend the violet one
 var suck: Node2D
+var rips: Array[Node2D] = []   # the air round the Sand Mother's tears (rift.gd)
 var shoot: Node2D
 var gulp: Node2D   # the violet one you just went in by, closing behind you
 var hole: Node2D   # the two that take you away and bring you back when you die
@@ -29,6 +30,8 @@ func _init(the_world, the_scenery) -> void:
 func _ready() -> void:
 	# The whirlpools bend the picture behind them, so they need a copy of it.
 	copy = copier()
+	for k in 2:
+		rips.append(square("tear", 52))
 	suck = square("suck")
 	hole = square("suck")
 	gulp = square("suck")
@@ -49,11 +52,11 @@ func copier() -> BackBufferCopy:
 	add_child(node)
 	return node
 
-func square(file: String) -> Node2D:
+func square(file: String, half := HALF) -> Node2D:
 	var node := Node2D.new()
 	node.material = scenery.shader(file)
 	node.material.set_shader_parameter("glow", GLOW)
-	node.draw.connect(func() -> void: node.draw_rect(Rect2(-HALF, -HALF, HALF * 2 + 1, HALF * 2 + 1), Color.WHITE))
+	node.draw.connect(func() -> void: node.draw_rect(Rect2(-half, -half, half * 2 + 1, half * 2 + 1), Color.WHITE))
 	add_child(node)
 	return node
 
@@ -66,7 +69,16 @@ func _process(dt: float) -> void:
 		gulp.material.set_shader_parameter("busy", 1.0)
 	suck.visible = sucking
 	var gone: float = world.death.hole_open() if world.death != null else 0.0
-	copy.visible = sucking or gone > 0.0 or gulp.visible
+	var tears: Array = world.here.boss.rift.holes if world.use_map and world.here.get("boss") != null else []
+	for k in rips.size():
+		rips[k].visible = k < tears.size() and tears[k].open > 0.05
+		if rips[k].visible:
+			var rift = world.here.boss.rift
+			rips[k].position = tears[k].at.floor()
+			rips[k].material.set_shader_parameter("open", tears[k].open)
+			rips[k].material.set_shader_parameter("along", rift.lies(tears[k], k))
+			rips[k].material.set_shader_parameter("soon", rift.soon())
+	copy.visible = sucking or gone > 0.0 or gulp.visible or not tears.is_empty()
 	hole.visible = gone > 0.0
 	if hole.visible:
 		hole.position = world.death.hole

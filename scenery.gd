@@ -13,6 +13,7 @@ const Spike := preload("res://spike.gd")
 const Ruins := preload("res://ruins.gd")
 const Relics := preload("res://relics.gd")
 const Biome := preload("res://biome.gd")
+const Depths := preload("res://depths.gd")
 
 # Try changing these!
 const SWAY := 26.0          # how far the background slides as you cross a room
@@ -39,6 +40,17 @@ const WORLD := Rect2i(0, 0, 1000, 560)   # as big as the biggest room: how much 
 
 # Where the lanterns hang: the spot on the stone above, and how long the chain is.
 const LANTERNS := {
+	Vector2i(8, 2): [Vector3(400, 64, 50), Vector3(270, 64, 40), Vector3(140, 64, 60), Vector3(44, 64, 40)],
+	Vector2i(8, 3): [Vector3(350, 40, 60)],
+	Vector2i(8, 4): [Vector3(28, 110, 26), Vector3(148, 74, 40), Vector3(212, 84, 46), Vector3(322, 84, 60)],
+	Vector2i(6, 2): [Vector3(366, 96, 40), Vector3(420, 96, 36), Vector3(210, 214, 24), Vector3(28, 130, 20), Vector3(286, 214, 46)],
+	Vector2i(7, 2): [Vector3(344, 72, 62), Vector3(200, 72, 66), Vector3(40, 76, 56)],
+	Vector2i(6, 1): [Vector3(100, 30, 100), Vector3(270, 60, 60), Vector3(400, 60, 66), Vector3(566, 84, 50), Vector3(770, 40, 90), Vector3(870, 40, 80)],
+	Vector2i(7, 1): [Vector3(98, 90, 36), Vector3(306, 96, 32)],
+	Vector2i(6, 3): [Vector3(372, 56, 72), Vector3(318, 24, 120), Vector3(150, 24, 86)],
+	Vector2i(7, 3): [Vector3(274, 40, 60), Vector3(130, 24, 70), Vector3(376, 40, 62)],
+	Vector2i(6, 4): [Vector3(40, 180, 44), Vector3(274, 150, 70), Vector3(330, 132, 66), Vector3(456, 132, 40)],
+	Vector2i(7, 4): [Vector3(84, 182, 40), Vector3(160, 30, 34), Vector3(250, 46, 150), Vector3(440, 46, 120), Vector3(520, 46, 140), Vector3(636, 206, 26)],
 	Vector2i(1, 2): [Vector3(300, 40, 128), Vector3(540, 40, 74), Vector3(690, 460, 13), Vector3(90, 98, 60)],
 	Vector2i(2, 2): [Vector3(66, 286, 20), Vector3(178, 286, 12), Vector3(640, 146, 20)],
 	Vector2i(5, 2): [Vector3(400, 110, 222), Vector3(276, 110, 180), Vector3(136, 110, 190), Vector3(178, 376, 8)],
@@ -54,6 +66,7 @@ var sheets: Array[Node2D] = []
 var stone: ShaderMaterial
 var lit_things: Array[ShaderMaterial] = []   # what the lamps shine on
 var cell_image: Image
+var signs: Node2D
 var cell_picture: ImageTexture
 var halo: GradientTexture2D
 var lights: Array[Dictionary] = []   # at, radius, strength, color
@@ -98,17 +111,22 @@ func _ready() -> void:
 		add_layer(layer[0], layer[1], layer[2], layer[3], layer[4], layer[5])
 	if world.use_map:   # takes a moment, so not when you walk in
 		cave_rock = rough_rock(world.map.place(Vector2i(3, 1)).size.x, world.map.place(Vector2i(3, 1)).size.y)
+		for kind in Depths.KINDS:
+			halls[kind] = [Depths.new(kind, true).picture(), Depths.new(kind, false).picture()]
 		for at: Vector2i in RELICS:
 			var paint := Relics.new(world.map.place(at).size, at.x * 7 + at.y)
+			paint.wall = Biome.CAVE_TONES.get(at, Biome.STONE)[2 if Biome.CAVE_TONES.has(at) else 0]
 			paint.call(RELICS[at])
 			relics[at] = paint.picture()
 		var far_off := Relics.new(world.map.place(Vector2i(4, 1)).size, 3)
+		far_off.paint_beyond()
 		far_off.mage(430, 372, 304, Color("5a4a78"), "out")
 		beyond = far_off.picture()
 	far_away = brush(-15, draw_beyond)
 	caves = brush(-14, draw_caves)
 	caves.material = shader("carved")
 	lit_things.append(caves.material)
+	signs = brush(-14, func() -> void: world.signs.draw(signs))
 	monster = brush(-13, func() -> void:
 		if world.here.get("boss") != null:
 			world.here.boss.draw(monster, lights)
@@ -148,12 +166,24 @@ func dress(room: Vector2i) -> void:
 	crawler.visible = back == "open"
 	cavern_sheet.visible = back == "cave"
 	cavern.set_shader_parameter("tones", PackedColorArray(Biome.CAVE_TONES.get(room, Biome.CAVE_TONES[Vector2i(2, 2)])))
+	if cavern_sheet.visible and world.use_map:
+		var kind: String = Biome.HALLS.get(room, "works")
+		cavern.set_shader_parameter("far_halls", halls[kind][0])
+		cavern.set_shader_parameter("mid_halls", halls[kind][1])
+		cavern.set_shader_parameter("falling", Biome.RUNS[kind])
+		cavern.set_shader_parameter("cut", 0.0 if Biome.NATURAL.get(room, 0.42) > Biome.BUILT_OVER else 1.0)
+		cavern.set_shader_parameter("broken", Biome.HOLES.get(room, Biome.ANY_HOLES))
+		cavern.set_shader_parameter("size", Vector2(world.W, world.H))
+		cavern.set_shader_parameter("place", fposmod(room.x * 191.0 + room.y * 83.0, 760.0))
 	stone.set_shader_parameter("stones", PackedColorArray(Biome.STONES.get(room, Biome.STONE)))
 	stone.set_shader_parameter("earth", PackedColorArray(Biome.EARTHS.get(room, Biome.EARTH)))
 	stone.set_shader_parameter("carved", Biome.NATURAL.get(room, 0.42))
 	stone.set_shader_parameter("drifts", Biome.BLOWN_IN.get(room, 1.0))
 	stone.set_shader_parameter("moss", PackedColorArray(leaves(room)))
 	stone.set_shader_parameter("mossy", mossy(room))
+	caves.material.set_shader_parameter("hue", Biome.STONES.get(room, Biome.STONE)[2])
+	caves.material.set_shader_parameter("moss", leaves(room)[1])
+	caves.material.set_shader_parameter("mossy", mossy(room))
 	var goal: Color = Biome.DARK.get(room, Biome.ANY_DARK) if world.use_map else Biome.ANY_DARK
 	dark = Vector3(goal.r, goal.g, goal.b)
 
@@ -259,6 +289,7 @@ func _process(_dt: float) -> void:
 		layer.node.position = view + (sway * layer.far - corner - Vector2.ONE * MARGIN).round()
 		layer.node.material.set_shader_parameter("fog", fog)
 	cavern.set_shader_parameter("view", view)
+	cavern.set_shader_parameter("fog", fog)
 	sky_sheet.position = view
 	finish_sheet.position = view
 	sky.set_shader_parameter("fog", fog)
@@ -282,10 +313,11 @@ func _process(_dt: float) -> void:
 	far_away.queue_redraw()
 	clues.queue_redraw()
 	monster.queue_redraw()
+	signs.queue_redraw()
 	rays.queue_redraw()
 	dust.queue_redraw()
 	front.queue_redraw()
-	if world.ticks % 3 == 0:
+	if world.ticks % 3 == 0 or world.rings.going():
 		greens.queue_redraw()
 
 # Where this room is in the world.
@@ -462,14 +494,25 @@ func find_lights() -> void:
 			if i % world.W % 34 == 10 and i / world.W == world.here.beams[0].mirror or i % world.W == world.here.beams[0].lens.x and i / world.W % 40 == 20:
 				add_light(Vector2(i % world.W, i / world.W + 2), 34, 0.45, Color("ffd890"))
 		if world.pickup_here():
-			add_light(Vector2(world.here.pickup.get_center()), 58, 0.30 + 0.06 * sin(world.ticks * 0.06), world.Unlock.GIFTS[world.here.gift][3])
+			add_light(Vector2(world.here.pickup.get_center()), 58, 0.30 + 0.06 * sin(world.ticks * 0.06), world.Unlock.GIFTS[world.here.gift])
+		if not world.testing():
+			world.signs.lights(add_light)
+		if world.map.rest(world.room) != Vector2i.ZERO and world.rest != world.room and not world.rings.going():   # a little, so you find it
+			add_light(Vector2(world.map.rest(world.room)) - Vector2(4, 24), 44, 0.32, Color("b8c4e8"))
+		if world.rings.going():
+			add_light(Vector2(world.map.rest(world.room)) - Vector2(0, 19), 60, 0.8 * world.rings.wide(),
+				world.OUT_COLOR if world.rings.time >= world.rings.THERE else world.IN_COLOR)
 		if world.rest == world.room:
 			var flare := maxf(1.0 - world.rest_time / 40.0, 0.0)
 			add_light(Vector2(world.map.rest(world.room)) - Vector2(0, 20), 56 + 20 * flare,
 				0.55 + 0.06 * sin(world.ticks * 0.21) * sin(world.ticks * 0.083) + 0.2 * flare, LAMP)
 		for crack: Dictionary in world.here.cracks:
 			if crack.has("orb") and not crack.broken:
-				add_light(Vector2(crack.wall.get_center()) + Vector2(0, 5), 34, 0.6, world.IN_COLOR)
+				add_light(Vector2(crack.wall.get_center()) + Vector2(0, 5), 34 + 26 * crack.get("wake", 0.0), 0.6 + 0.4 * crack.get("wake", 0.0), world.IN_COLOR)
+		for line: Rect2i in world.here.get("forces", []):
+			add_light(Vector2(line.get_center()), 46, 0.55, world.IN_COLOR)
+		for mend in world.here.get("mends", []):
+			add_light(Vector2(mend.wall.get_center()), 40, 0.22 + 0.3 * mend.glow, mend.VEIN)
 		for shard: Dictionary in world.here.shards:
 			if not shard.taken:
 				add_light(shard.at, 34, 0.6, Color("ffd070"))
@@ -504,10 +547,23 @@ func in_cave(_at: Vector2) -> bool:
 var cave_rock: ImageTexture
 var cavern: ShaderMaterial
 var cavern_sheet: Node2D
+var halls := {}          # kind of place -> the two pictures of what's behind it
 var relics := {}          # room -> the picture of what the mages left there
 var beyond: ImageTexture  # what's waiting at the Edge
 var streaming := 0.0
-const RELICS := {Vector2i(1, 1): "paint_gate", Vector2i(1, 2): "paint_hall", Vector2i(2, 2): "paint_wells",
+const RELICS := {
+	Vector2i(8, 2): "paint_croft",
+	Vector2i(8, 3): "paint_roots",
+	Vector2i(8, 4): "paint_hive",
+	Vector2i(6, 1): "paint_flue",
+	Vector2i(7, 1): "paint_breach",
+	Vector2i(6, 2): "paint_sluice",
+	Vector2i(7, 2): "paint_cistern",
+	Vector2i(6, 3): "paint_aqueduct",
+	Vector2i(7, 3): "paint_pipes",
+	Vector2i(6, 4): "paint_falls",
+	Vector2i(7, 4): "paint_spire",
+	Vector2i(1, 1): "paint_gate", Vector2i(1, 2): "paint_hall", Vector2i(2, 2): "paint_wells",
 	Vector2i(3, 2): "paint_shrine", Vector2i(5, 2): "paint_kiln", Vector2i(5, 3): "paint_cloister", Vector2i(1, 3): "paint_under", Vector2i(4, 1): "paint_edge"}
 
 func rough_rock(wide: int, high: int) -> ImageTexture:
@@ -589,15 +645,44 @@ func draw_beyond() -> void:
 		far_away.draw_rect(Rect2(spot.floor(), Vector2(1, 2 if absf(flow) > 0.2 else 1)), Color(hue, 0.35 + 0.6 * way))
 
 # --- Things that grow and hang ---
+# Every bit of stone or sand with air right above or below it, row by row. Looking at all
+# the cells one at a time takes long enough to notice, so this skips along whole stretches.
+var edges_here := PackedInt32Array()
+
+func find_edges() -> PackedInt32Array:
+	var found := PackedInt32Array()
+	var cells: PackedByteArray = world.cells
+	var wide: int = world.W
+	var last: int = wide * (world.H - 1)
+	var air: int = world.EMPTY
+	for solid: int in [world.STONE, world.SAND]:
+		var i := cells.find(solid, wide)
+		while i >= 0 and i < last:
+			if cells[i - wide] == air or cells[i + wide] == air:
+				found.append(i)
+				i += 1
+			else:
+				# Nothing here, and nothing until there's air above or below again.
+				var up := cells.find(air, i - wide)
+				var down := cells.find(air, i + wide)
+				i = mini(up + wide if up >= 0 else last, down - wide if down >= 0 else last)
+			if i < last and cells[i] != solid:
+				i = cells.find(solid, i)
+	found.sort()
+	return found
+
 # Looks over the room once and decides what goes where.
 func grow() -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash(world.room) + 5
 	var moss := mossy(world.room)
-	for y in range(3, world.H - 1):
-		for x in range(5, world.W - 5):
-			if world.cells[y * world.W + x] != world.STONE or world.in_sky(Vector2i(x, y), world.here):
+	edges_here = find_edges()
+	for i in edges_here:
+			var x: int = i % world.W
+			@warning_ignore("integer_division")
+			var y: int = i / world.W
+			if y < 3 or x < 5 or x >= world.W - 5 or world.cells[i] != world.STONE or world.in_sky(Vector2i(x, y), world.here):
 				continue
 			var above: int = world.cells[(y - 1) * world.W + x]
 			var below: int = world.cells[(y + 1) * world.W + x]
@@ -625,7 +710,48 @@ func grow() -> Array[Dictionary]:
 				elif dice.randf() < 0.012 and x < world.W - 14 and room_below(x, y):
 					found.append({"kind": "banner", "x": x, "y": y, "size": dice.randi_range(13, 30), "tone": dice.randf()})
 	sow_light(found, dice)
+	leave_things(found)
 	return found
+
+# What people left lying about: jars, broken masonry, bones, chains, and webs in the corners.
+# All of it is only to look at.
+func leave_things(found: Array[Dictionary]) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash(world.room) + 77
+	var built: bool = world.use_map and Biome.NATURAL.get(world.room, 0.42) <= Biome.BUILT_OVER
+	var free := -100   # keeps them apart
+	for i in edges_here:
+			var x: int = i % world.W
+			@warning_ignore("integer_division")
+			var y: int = i / world.W
+			if y < 8 or y >= world.H - 3 or x < 8 or x >= world.W - 8 or world.cells[i] != world.STONE or world.in_sky(Vector2i(x, y), world.here):
+				continue
+			var above: int = world.cells[(y - 1) * world.W + x]
+			var below: int = world.cells[(y + 1) * world.W + x]
+			if above == world.EMPTY and absi(x - free) > 26 and level(x, y, 5) and dice.randf() < 0.035:
+				free = x
+				var kind: String = ["urn", "urn", "rubble", "rubble", "bones"][dice.randi() % 5] if built else ["rubble", "bones"][dice.randi() % 2]
+				found.append({"kind": kind, "x": x, "y": y, "size": dice.randi_range(5, 10), "tone": dice.randf()})
+			elif below == world.EMPTY:
+				if world.cells[(y + 1) * world.W + x - 1] == world.STONE and world.cells[(y + 5) * world.W + x - 1] == world.STONE and world.cells[(y + 5) * world.W + x + 4] == world.EMPTY and dice.randf() < 0.45:
+					found.append({"kind": "web", "x": x, "y": y, "size": dice.randi_range(7, 13), "tone": 1.0})
+				elif world.cells[(y + 1) * world.W + x + 1] == world.STONE and world.cells[(y + 5) * world.W + x + 1] == world.STONE and world.cells[(y + 5) * world.W + x - 4] == world.EMPTY and dice.randf() < 0.45:
+					found.append({"kind": "web", "x": x, "y": y, "size": dice.randi_range(7, 13), "tone": 0.0})
+				elif built and dice.randf() < 0.006 and room_below(x, y):
+					found.append({"kind": "chain", "x": x, "y": y, "size": dice.randi_range(12, 38), "tone": dice.randf()})
+
+# Flat floor with nothing on it, this far to both sides.
+func level(x: int, y: int, far: int) -> bool:
+	for k in range(-far, far + 1):
+		if world.cells[y * world.W + x + k] != world.STONE or world.cells[(y - 1) * world.W + x + k] != world.EMPTY or world.cells[(y - 9) * world.W + x + k] != world.EMPTY:
+			return false
+	var here_is := Rect2(x - 12, y - 24, 24, 26)
+	if here_is.grow_individual(12, 0, 12, 0).has_point(Vector2(world.map.rest(world.room))) if world.use_map else false:
+		return false
+	for d: Dictionary in world.here.get("doors", []):   # not where a bowl or a door is
+		if here_is.intersects(Rect2(d.cup)) or here_is.intersects(Rect2(d.door)):
+			return false
+	return true
 
 func mossy(room: Vector2i) -> float:
 	return float(Biome.MOSSY.get(room, 0.0)) if world.use_map else 0.3
@@ -662,11 +788,12 @@ func sow_light(found: Array[Dictionary], dice: RandomNumberGenerator) -> void:
 	if rest != Vector2i.ZERO:
 		taken.append(Vector2(rest))
 	var spots: Array[Vector2i] = []
-	for y in range(24, world.H - 4):
-		for x in range(16, world.W - 16):
-			var under: int = world.cells[y * world.W + x]
-			if (under == world.STONE or under == world.SAND) and world.cells[(y - 1) * world.W + x] == world.EMPTY and not world.in_sky(Vector2i(x, y), world.here):
-				spots.append(Vector2i(x, y))
+	for i in edges_here:
+		var x: int = i % world.W
+		@warning_ignore("integer_division")
+		var y: int = i / world.W
+		if y >= 24 and y < world.H - 4 and x >= 16 and x < world.W - 16 and world.cells[i - world.W] == world.EMPTY and not world.in_sky(Vector2i(x, y), world.here):
+			spots.append(Vector2i(x, y))
 	for go in 500 if not spots.is_empty() else 0:
 		var spot: Vector2i = spots[dice.randi() % spots.size()]
 		var x := spot.x
@@ -770,7 +897,7 @@ func room_below(x: int, y: int) -> bool:
 
 # Not broken away, and not under sand or water.
 func awake(thing: Dictionary) -> bool:
-	var up: int = -1 if not thing.kind in ["root", "banner", "swag"] else 1
+	var up: int = -1 if not thing.kind in ["root", "banner", "swag", "web", "chain"] else 1
 	if thing.kind == "shining":
 		return world.cells[thing.y * world.W + thing.x] != world.EMPTY and world.cells[(thing.y - 1) * world.W + thing.x] == world.EMPTY
 	return world.cells[thing.y * world.W + thing.x] == world.STONE and (thing.kind != "swag" or world.cells[(thing.y + int(thing.lift)) * world.W + thing.x + thing.size] == world.STONE) and world.cells[(thing.y + up) * world.W + thing.x] == world.EMPTY
@@ -848,6 +975,46 @@ func draw_greens() -> void:
 			"pebble":
 				greens.draw_rect(Rect2(x, y - 1, thing.size + 1, 1), Color("343c50"))
 				greens.draw_rect(Rect2(x + 1, y - 2, thing.size - 1, 1), Color("7c8494"))
+			"urn":
+				draw_urn(thing, Color(bright, bright, bright))
+			"rubble":
+				var stones: Array = Biome.STONES.get(world.room, Biome.STONE)
+				for k in 4:
+					var wide := 2 + posmod(int(thing.tone * 90.0) + k * 3, 4)
+					var high := 1 + posmod(int(thing.tone * 70.0) + k * 5, 3) + (2 if k == 1 else 0)
+					var at := Vector2(x - 6 + k * 3 + posmod(k * 7, 2), y - high)
+					greens.draw_rect(Rect2(at, Vector2(wide, high)), stones[1].darkened(0.30) * Color(bright, bright, bright))
+					greens.draw_rect(Rect2(at, Vector2(wide, 1)), stones[2].darkened(0.10) * Color(bright, bright, bright))
+			"bones":
+				var pale := Color("b8ab92") * Color(bright, bright, bright)
+				var way := 1 if thing.tone > 0.5 else -1
+				greens.draw_rect(Rect2(x - 2, y - 4, 4, 3), pale)          # the skull
+				greens.draw_rect(Rect2(x - 1, y - 1, 3, 1), pale.darkened(0.25))
+				greens.draw_rect(Rect2(x - 1 if way < 0 else x + 0, y - 3, 1, 1), Color("1a1620"))
+				for k in 3:   # ribs
+					greens.draw_rect(Rect2(x + way * (4 + k * 2), y - 3 + k % 2, 1, 3 - k % 2), pale.darkened(0.15))
+				greens.draw_rect(Rect2(x + way * 5 - 2, y - 1, 6, 1), pale.darkened(0.3))
+			"web":
+				var side := 1 if thing.tone > 0.5 else -1
+				for turn in 4:   # threads out from the corner, and rounds between them
+					var out := Vector2(side, 0).rotated(side * turn * PI / 6.0)
+					for k in thing.size:
+						if k % 2 == 0 or turn in [0, 3]:
+							greens.draw_rect(Rect2((Vector2(x, y + 1) + out * k).round(), Vector2.ONE), Color(0.72, 0.80, 0.86, 0.20))
+				for r: float in [0.4, 0.7, 1.0]:
+					for k in 7:
+						var out: Vector2 = Vector2(side, 0).rotated(side * k * PI / 12.0) * thing.size * r * (0.90 + 0.10 * absf(cos(k * PI / 2.0)))
+						greens.draw_rect(Rect2((Vector2(x, y + 1) + out).round(), Vector2.ONE), Color(0.72, 0.80, 0.86, 0.17))
+			"chain":
+				for k in range(0, thing.size, 3):
+					var lean := roundf(wind * k * k / 500.0)
+					greens.draw_rect(Rect2(x + lean, y + 1 + k, 1, 3), Color("3c3a48") * Color(bright, bright, bright))
+					greens.draw_rect(Rect2(x + lean - 1, y + 2 + k, 3, 1), Color("54505e") * Color(bright, bright, bright))
+				if thing.tone > 0.5:   # and a hook
+					var lean := roundf(wind * thing.size * thing.size / 500.0)
+					greens.draw_rect(Rect2(x + lean, y + 1 + thing.size, 1, 4), Color("6a6470") * Color(bright, bright, bright))
+					greens.draw_rect(Rect2(x + lean - 3, y + 4 + thing.size, 3, 1), Color("6a6470") * Color(bright, bright, bright))
+					greens.draw_rect(Rect2(x + lean - 3, y + 3 + thing.size, 1, 1), Color("6a6470") * Color(bright, bright, bright))
 			"root":
 				for k in thing.size:
 					var lean := roundf(wind * k * k / 60.0 + sin(k * 0.7 + x) * 0.6)
@@ -879,30 +1046,28 @@ func draw_greens() -> void:
 	for hook: Vector3 in LANTERNS.get(world.room, []) if world.use_map else []:
 		draw_lantern(hook)
 	if world.use_map and world.map.rest(world.room) != Vector2i.ZERO and not world.testing():
-		draw_rest(world.map.rest(world.room), world.rest == world.room)
+		var foot: Vector2i = world.map.rest(world.room)
+		world.rings.draw(greens, foot, seen(Vector2(foot) - Vector2(0, 12)) + 0.05)
 	draw_lenses()
 
-# A rest spot: a stone bowl on a stand. The one you come back to has a fire in it.
-func draw_rest(foot: Vector2i, burning: bool) -> void:
-	var bright := seen(Vector2(foot) - Vector2(0, 8)) + 0.12
-	var tint := Color(bright, bright, bright)
-	greens.draw_rect(Rect2(foot.x - 5, foot.y - 2, 11, 2), Color("8d684f") * tint)
-	greens.draw_rect(Rect2(foot.x - 2, foot.y - 13, 5, 11), Color("a37b5c") * tint)
-	greens.draw_rect(Rect2(foot.x - 4, foot.y - 15, 9, 2), Color("8d684f") * tint)
-	greens.draw_rect(Rect2(foot.x - 6, foot.y - 17, 13, 2), Color("b98f6a") * tint)
-	greens.draw_rect(Rect2(foot.x - 6, foot.y - 17, 13, 1), Color("ffe6ba") * tint)
-	greens.draw_rect(Rect2(foot.x - 2, foot.y - 13, 1, 11), Color("d6b088") * tint)
-	if not burning:
-		greens.draw_rect(Rect2(foot.x - 4, foot.y - 18, 9, 1), Color("3a2422"))
-		return
-	greens.draw_rect(Rect2(foot.x - 4, foot.y - 18, 9, 1), Color("c04a20"))
-	var tall := 8.0 + 8.0 * maxf(1.0 - world.rest_time / 30.0, 0.0)
-	for x in range(-4, 5):
-		var high := (1.0 - absf(x) / 5.0) * (tall + 2.5 * sin(world.ticks * 0.25 + x * 1.7) + 1.5 * sin(world.ticks * 0.41 - x))
-		for k in int(maxf(high, 1.0)):
-			var heat := (1.0 - k / maxf(high, 1.0)) * (1.0 - absf(x) / 6.0)
-			greens.draw_rect(Rect2(foot.x + x, foot.y - 18 - k, 1, 1),
-				Color("fff0b8") if heat > 0.62 else Color("ffb648") if heat > 0.3 else Color("f0702c"))
+# A clay jar, painted with a band. Some have lost their necks.
+func draw_urn(thing: Dictionary, tint: Color) -> void:
+	var clay := Color("8a5a48").lerp(Color("6a6a86"), 0.7 if fposmod(thing.tone * 7.0, 1.0) > 0.6 else 0.0) * tint
+	var tall: int = thing.size
+	var broken: bool = thing.tone < 0.35
+	for k in tall:
+		var way := float(k) / tall
+		if broken and k < tall / 3 + posmod(k, 2):
+			continue
+		var half := roundf(tall * 0.36 * (0.42 if way < 0.22 and way > 0.08 else 0.62 if way <= 0.08 else 0.45 + 0.60 * sin((way - 0.2) * 3.0)))
+		var row := Vector2(thing.x - half, thing.y - tall + k)
+		var tone := clay.darkened(0.45) if absf(way - 0.52) < 0.07 else clay
+		greens.draw_rect(Rect2(row, Vector2(half * 2 + 1, 1)), tone)
+		greens.draw_rect(Rect2(row, Vector2(1, 1)), tone.darkened(0.35))
+		greens.draw_rect(Rect2(row + Vector2(half * 2 - 1, 0), Vector2(1, 1)), tone.lightened(0.25))
+	if broken:
+		greens.draw_rect(Rect2(thing.x + tall / 2 + 1, thing.y - 1, 3, 1), clay.darkened(0.15))
+		greens.draw_rect(Rect2(thing.x - tall / 2 - 3, thing.y - 1, 2, 1), clay.darkened(0.3))
 
 func draw_lantern(hook: Vector3) -> void:
 	var at := lantern_at(hook)

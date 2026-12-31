@@ -158,6 +158,19 @@ def _(): return add(env(band(noise(0.8), lambda t: 4500 * math.exp(-t * 4) + 500
 # --- Portals ---
 @shot("throw", 2)
 def _(): return add(env(band(noise(0.22), lambda t: 3800 * math.exp(-t * 9) + 500, 1.5), fall(14, 0.004)), gain(env(tone(0.22, lambda t: 900 * math.exp(-t * 8) + 200, [1, 0.25]), fall(16)), 0.4))
+@shot("jelly", 3)     # it gives under you, then throws you up, still wobbling
+def _():
+    f = u(150, 180); s = 0.6; wob = u(13, 16)
+    def pitch(t):   # sinks as it squashes, then springs up past where it started
+        if t < 0.05: return f * (1.25 - 9.0 * t)
+        up = 1.0 - math.exp(-(t - 0.05) * 11)
+        return f * (0.8 + 1.35 * up) * (1 + 0.10 * math.exp(-t * 5) * math.sin(TAU * wob * t))
+    boing = env(tone(s, pitch, [1.0, 0.45, 0.16, 0.05]), lambda t: min(t / 0.006, 1.0) * math.exp(-t * 6.5))
+    squish = env(band(noise(0.14), lambda t: 420 + 5200 * t, 1.6), swell(0.14, 0.3))
+    drops = bubbles(0.3, 34, 380, 1000, lambda t: math.exp(-t * 9))
+    g = u(1250, 1450)
+    glow = env(ring(s, [[g, 7, 0.5], [g * 1.5, 9, 0.3], [g * 2.02, 12, 0.18]]), lambda t: min(t / 0.05, 1.0))
+    return room(add(gain(boing, 0.9), gain(squish, 0.5), gain(drops, 0.35), late(gain(glow, 0.09), 0.05)), 0.3, 0.12)
 @shot("stick", 2)
 def _(): return room(add(env(low(noise(0.15), 900), fall(45)), ring(0.5, [(392, 9, 0.45), (590, 11, 0.3), (987, 16, 0.16)])), 0.4, 0.3)
 @shot("recall")
@@ -183,6 +196,12 @@ def _(): return drive(room(add(boom(0.9, 44, 2600), gain(env(dry(0.9, 900, 7000)
 def _(): return drive(room(add(boom(1.2, 40, 3600), gain(env(band(noise(1.2), lambda t: 900 * math.exp(-t * 1.5) + 150, 0.7), swell(1.2, 0.15)), 0.9), gain(grains(1.2, lambda t: 90 * math.exp(-t), 1500, 5000), 0.5)), 0.8, 0.3), 1.6)
 @shot("rubble", 3)
 def _(): return room(add(boom(0.5, 55, 1500), gain(low(grains(1.1, lambda t: 150 * math.exp(-t * 2.6), 250, 2200, (60, 300)), 3000), 0.9)), 0.6, 0.3)
+@shot("mend", 2)      # rubble, backwards: it all pulls itself together and shuts
+def _():
+    s = 0.42
+    x = add(gain(low(grains(s, lambda t: 60 + 500 * t, 250, 2000, (80, 400)), 2600), 0.8), gain(band(noise(s), lambda t: 300 + 900 * t, 1.4), 0.35))
+    hum = env(tone(s, lambda t: 110 + 160 * t, [1.0, 0.5, 0.25]), lambda t: (t / s) ** 2 * 0.5)
+    return room(add(env(add(x, hum), lambda t: (t / s) ** 1.6), late(gain(boom(0.25, 70, 900), 0.8), s - 0.03)), 0.35, 0.2)
 @shot("grind", 2)   # stone sliding over stone
 def _():
     s = 1.3; wob = low(noise(s), 14); wob = [abs(v) * 10 for v in wob]

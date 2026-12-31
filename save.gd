@@ -5,8 +5,8 @@ extends RefCounted
 
 const FILE := "user://save.dat"
 const VERSION := 3
-const FACTS: Array[String] = ["has_sticky", "stuck_once", "can_charge", "charged_once", "can_step", "stepped_once", "told_gate", "told_ledge", "first_catch",
-	"met_boss", "gem_taken", "did_suck", "did_shoot", "did_dig"]   # yes-or-no things about you
+const FACTS: Array[String] = ["has_sticky", "stuck_once", "can_charge", "charged_once", "can_step", "stepped_once", "has_map", "told_gate", "told_ledge", "first_catch",
+	"met_boss", "gem_taken", "did_suck", "did_shoot", "did_dig", "recalled_once", "traveled_once"]   # yes-or-no things about you
 
 var world
 var file := ""        # nowhere, unless this is the real game (so tests can't touch your save)
@@ -48,7 +48,7 @@ func failed() -> void:
 	world.message_time = 4.0
 
 func pack() -> Dictionary:
-	var data := {"version": VERSION, "rest": world.rest, "rooms": {}}
+	var data := {"version": VERSION, "rest": world.rest, "woken": world.woken.keys(), "rooms": {}}
 	for fact in FACTS:
 		data[fact] = world.get(fact)
 	for at: Vector2i in world.rooms:
@@ -87,7 +87,16 @@ func restore() -> bool:
 	for fact in FACTS:
 		if data.get(fact) is bool:
 			world.set(fact, data[fact])
+	if not data.has("has_map"):   # from before the map was something you find
+		world.has_map = true
 	world.rest = data.rest if world.map.rest(data.rest) != Vector2i.ZERO else world.NOWHERE
+	world.woken.clear()
+	if world.rest != world.NOWHERE:
+		world.woken[world.rest] = true
+	if data.get("woken") is Array:
+		for at: Variant in data.woken:
+			if at is Vector2i and world.map.rest(at) != Vector2i.ZERO and data.rooms.has(at):
+				world.woken[at] = true
 	world.rooms.clear()
 	for at: Variant in data.rooms:
 		if at is Vector2i and world.map.NAMES.has(at) and not at in world.Map.TESTS and data.rooms[at] is Dictionary:

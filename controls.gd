@@ -140,6 +140,14 @@ func stir() -> bool:
 func open_map() -> bool:
 	return held(KEY_M) or any_of(MAP)
 
+# For testing, while you fly through walls.
+func fly() -> Vector2:
+	var up_down := float(down()) - float(up() or held(KEY_SPACE) or down_on(JUMP))
+	return Vector2(walk(), up_down).limit_length(1.0)
+
+func hurry() -> bool:
+	return held(KEY_SHIFT) or down_on(JOY_BUTTON_LEFT_STICK)
+
 # Picks a place on the open map.
 func pick() -> bool:
 	return suck() or down_on(JUMP)

@@ -11,7 +11,7 @@ const LOUD := {
 	"blast": -2, "blast_fire": -1, "rubble": -4, "grind": -7, "seal": -3, "shatter": -8, "sizzle": -17,
 	"shard": -8, "gem": -5, "found": -4, "rest": -9, "lit": -13,
 	"caw": -8, "dive": -7, "bonk": -10, "flutter": -10, "buzz": -14, "hop": -27, "asleep": -13, "hiss": -6, "erupt": -6, "squeal": -6, "whisper": -10,
-	"scream": -2, "roar": -5, "wounded": -3, "last_breath": -2, "slam": -4, "spit": -7, "creak": -10,
+	"scream": -2, "roar": -5, "wounded": -3, "last_breath": -2, "slam": -4, "spit": -7, "creak": -10, "jelly": -10, "mend": -9,
 	"drip": -24, "settle": -27, "open_map": -15, "close_map": -16, "move": -20, "pick": -16, "hush": -3, "wake": -3, "title": -5,
 	# These go on and on, as loud as what's happening at the time; this is the most they get.
 	"suck": -17, "grains_in": -19, "whirl": -12, "sand": -16, "water": -12, "mud": -12, "fire": -12, "lava": -9, "steam": -15, "magic": -15,
@@ -22,7 +22,19 @@ const EXTRA := {"burning": "fire", "bubbling": "lava", "campfire": "fire"}   # l
 const LOUDER := 7.0          # added to every one of those
 const MOST := 26             # how many short sounds can play at once
 const REACH := 420.0         # how far away you can still hear something, in pixels
-const ECHO := {Vector2i(1, 1): 0.04, Vector2i(1, 2): 0.30, Vector2i(2, 2): 0.22, Vector2i(3, 2): 0.30,
+const ECHO := {
+	Vector2i(8, 2): 0.34,
+	Vector2i(8, 3): 0.22,
+	Vector2i(8, 4): 0.26,
+	Vector2i(6, 2): 0.24,
+	Vector2i(7, 2): 0.36,
+	Vector2i(6, 1): 0.28,
+	Vector2i(7, 1): 0.22,
+	Vector2i(6, 3): 0.32,
+	Vector2i(7, 3): 0.30,
+	Vector2i(6, 4): 0.32,
+	Vector2i(7, 4): 0.36,
+	Vector2i(1, 1): 0.04, Vector2i(1, 2): 0.30, Vector2i(2, 2): 0.22, Vector2i(3, 2): 0.30,
 	Vector2i(5, 2): 0.26, Vector2i(5, 3): 0.32, Vector2i(1, 3): 0.20, Vector2i(3, 1): 0.22, Vector2i(4, 1): 0.05}
 const AIR := {Vector2i(1, 1): "wind", Vector2i(4, 1): "wind", Vector2i(1, 3): "roots"}   # everywhere else: "deep"
 const SETTINGS := "user://settings.cfg"
@@ -41,7 +53,7 @@ var ticks := 0
 # What things were like a moment ago.
 var room := Vector2i(-9, -9)
 var was := {}
-const YOURS := ["death", "map", "bolt", "safe", "wounded", "pieces_lost", "kind", "caught", "spit", "tight", "unlock", "gem"]   # kept between rooms
+const YOURS := ["death", "map", "bolt", "safe", "wounded", "pieces_lost", "kind", "caught", "spit", "tight", "unlock", "gem", "travel"]   # kept between rooms
 var creatures := {}          # each creature -> what it was doing
 var stride := 0.0
 var fall := 0.0
@@ -270,6 +282,11 @@ func scenes() -> void:
 	was["death"] = t
 	if world.unlock != null and rose("unlock", world.unlock.time) and world.unlock.time == 2:
 		play("found")
+	if rose("travel", world.rings.time):
+		match world.rings.time:
+			world.rings.DRINK: play("pour_back")
+			world.rings.GO_IN: play("gulp", null, 0.0, 0.8)
+			world.rings.COME_OUT: play("throw", null, 4.0, 0.8)
 	if world.ending != null:
 		if world.ending.time == world.ending.HUSH:
 			play("hush")
@@ -291,7 +308,7 @@ func death_part(part: String) -> int:
 
 func you() -> void:
 	var at: Vector2 = world.mouth() + Vector2(0, 7)
-	var busy: bool = world.death != null or world.intro != null or world.unlock != null or world.ending != null or world.title != null
+	var busy: bool = world.death != null or world.intro != null or world.unlock != null or world.rings.busy() or world.ending != null or world.title != null
 	if rose("safe", world.untouchable):
 		play("hurt")
 	if fell("wounded", world.wounded) and world.wounded <= 0.0 and world.death == null:
@@ -321,7 +338,7 @@ func you() -> void:
 		play("step_wet", at)
 
 func portals() -> void:
-	var live: bool = world.death == null and world.unlock == null and world.intro == null and world.ending == null and world.title == null
+	var live: bool = world.death == null and world.unlock == null and not world.rings.busy() and world.intro == null and world.ending == null and world.title == null
 	var here_too: bool = world.placed and not world.away()
 	# Sucking: the pull itself, and what's going in.
 	keep("suck", world.in_open if live else 0.0, world.in_at, 0.2, 1.0 if world.pulled.is_empty() else 0.86)
@@ -378,6 +395,11 @@ func things(here: Dictionary) -> void:
 			play("lit", at)
 	if rose("cracks", here.cracks.filter(func(c: Dictionary) -> bool: return c.broken).size()):
 		play("rubble", nearest_crack(here))
+	if here.boss != null and rose("coat", here.boss.trial.mended):
+		play("mend", here.boss.body[0])
+	for k in here.mends.size() if here.has("mends") else 0:
+		if rose("mend%d" % k, here.mends[k].healed):
+			play("mend", Vector2(here.mends[k].wall.get_center()))
 	if rose("shards", here.shards.filter(func(s: Dictionary) -> bool: return s.taken).size()):
 		play("shard")
 	if changed("gem", world.gem_taken) and world.gem_taken:
@@ -464,6 +486,10 @@ func animals(here: Dictionary) -> void:
 					deepest = much / (away + 40.0)
 					under_at = bug.head
 		creatures[bug] = {"state": bug.state, "flash": bug.flash, "kind": "bug", "baby": bug.baby, "at": bug.head}
+	for k in here.critters.size():
+		var thing = here.critters[k]
+		if thing.kind == thing.JELLY and rose("jelly%d" % k, thing.squash):   # you landed on it
+			play("jelly", thing.at)
 	if here.boss == null:
 		keep("burrow", 0.85 if deepest > 0.0 else 0.0, under_at, 0.12, 1.1)
 	for one: Variant in creatures.keys():
@@ -522,6 +548,10 @@ func mother(boss) -> void:
 				play("scream", at, -3.0, 1.25)
 			boss.BREAK:
 				play("hiss", at, 2.0, 0.6)
+			boss.SWEEP:
+				play("roar", at, 2.0, 0.8)
+			boss.COIL:
+				play("roar", at, 0.0, 1.25)
 			boss.STUN:
 				play("slam", at)
 			boss.DYING:
@@ -534,7 +564,7 @@ func mother(boss) -> void:
 	# Down there, moving. And up on the ceiling, all those feet.
 	var under: float = {boss.UNDER: 0.75, boss.WARN: 1.0, boss.INTRO: 0.8, boss.PIT: 1.0, boss.DEN: 0.6}.get(boss.state, 0.0)
 	keep("burrow", under, at, 0.1, 0.72 if boss.state != boss.WARN else 0.95)
-	keep("legs", 1.0 if boss.state == boss.PROWL else 0.35 if boss.state == boss.REST else 0.0, at, 0.15, 0.9)
+	keep("legs", 1.0 if boss.state in [boss.PROWL, boss.SWEEP] else 0.6 if boss.state == boss.COIL else 0.35 if boss.state == boss.REST else 0.0, at, 0.15, 0.9)
 
 # How much fire and lava there is on the screen, and where.
 func hot_things() -> void:

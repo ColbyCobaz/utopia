@@ -64,7 +64,11 @@ func _input(event: InputEvent) -> void:
 		go_full(not is_full())
 		get_viewport().set_input_as_handled()
 	elif on_pad(event) or event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE and world.title == null:
-		if not visible:
+		if world.rings.choosing and not visible:
+			world.rings.cancel()
+		elif not visible and world.rings.going():
+			pass   # not halfway there
+		elif not visible:
 			open()
 		elif places_page.visible:
 			show_main()

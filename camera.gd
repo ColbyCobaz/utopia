@@ -88,6 +88,12 @@ func update() -> void:
 		if boss.state != boss.DEN and you.y < boss.top_of(you.x) + 4.0:
 			middle.y = ground - BOSS_HIGH   # but not while you're digging for her
 		ease = 0.07
+		# When she stands up or winds herself round the basin, the answer is somewhere else in
+		# the room: show that too.
+		if boss.state == boss.SWEEP and not boss.trial.behind_her(you):
+			middle.x = clampf(lerpf(you.x, boss.trial.past_her().x, 0.5), you.x - 125.0, you.x + 125.0)
+		elif boss.state == boss.COIL:
+			middle.x = clampf(160.0 if you.x < boss.MIDDLE else 360.0, you.x - 135.0, you.x + 135.0)
 	# Stand still where there's something to see, and it slowly shows you.
 	var calm: bool = world.on_ground() and absf(world.vel.x) < 5.0 and world.in_open + world.out_open < 0.1
 	still = still + 1 if calm else 0

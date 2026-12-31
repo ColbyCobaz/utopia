@@ -1,10 +1,12 @@
 # The world: a buried kingdom, from the gate in the desert down to what's under it.
 #
-#   [ Gate ]
-#      |            (dig in under the doors)
-#   [ Hall ] - [ Wells ] - [ Shrine ]
-#      |            (the seal in the floor)
-#   [ Undergrowth ] - [ Nest ] - [ Edge ]
+#                               [ Gate ]
+#            [      Flue      ]    |                  (dig in under the doors)
+#   [ Kiln ] [Cistern][Sluice] [ Hall ] - [ Wells ] - [ Breach ] - [ Shrine ]
+#                                  |                  (the seal in the floor)
+#                      [ Pipes ][ Aqueduct ] [ Undercroft ]   (up to the Hall and the Wells)
+#                           |        [ Roots ]
+#           [ Cloister ] - [ Undergrowth ] - [ Falls ] - [ Spire ] - [ Nest ] - [ Edge ]
 #
 # Each build_ function draws one room: fill() for cut stone, and blob(), slab() and vein()
 # for anything natural, which comes out with uneven edges. STONE is for ever; ROCK can be
@@ -16,6 +18,7 @@ const Crawler := preload("res://crawler.gd")
 const Critter := preload("res://critter.gd")
 const Boss := preload("res://boss.gd")
 const Watcher := preload("res://watcher.gd")
+const Wings := preload("res://wings.gd")
 
 enum { EMPTY, STONE, SAND, WATER, WET, BIRD, GLASS, ROCK, WOOD, OIL, FIRE, LAVA, AETHER, STEAM, VINE, MELT, OBSIDIAN }
 
@@ -33,43 +36,75 @@ const SMASH_ROOM := Vector2i(0, 2)  # and this: becoming the ball yourself
 const TESTS: Array[Vector2i] = [TEST_ROOM, PUZZLE_ROOM, SMASH_ROOM]
 const KILN := Vector2i(5, 2)        # west of the Hall: where you learn to throw it all at once
 const CLOISTER := Vector2i(5, 3)    # west of the Undergrowth: where you learn to go through
+# In between, for each thing you learn, rooms to use it in. (See wings.gd.)
+const FLUE := Vector2i(6, 1)
+const BREACH := Vector2i(7, 1)
+const SLUICE := Vector2i(6, 2)
+const CISTERN := Vector2i(7, 2)
+const AQUEDUCT := Vector2i(6, 3)
+const PIPES := Vector2i(7, 3)
+const FALLS := Vector2i(6, 4)
+const SPIRE := Vector2i(7, 4)
+const CROFT := Vector2i(8, 2)       # under the Hall and the Wells: another way down...
+const ROOTS := Vector2i(8, 3)       # ...and the way back up from the Undergrowth
+const HIVE := Vector2i(8, 4)        # between the Spire and the Nest: something alive can be thrown too
 const START_ROOM := GATE
 const START_POS := Vector2i(120, 300)
 # Where each room is in the world (left, top) and how big it is (width, height).
 # Rooms that touch are joined wherever both have a way out at that spot.
 const PLACES := {
-	GATE: Rect2i(0, 0, 1000, 420),
-	HALL: Rect2i(480, 420, 760, 560),
-	WELLS: Rect2i(1240, 560, 700, 420),
-	SHRINE: Rect2i(1940, 630, 420, 280),
-	UNDER: Rect2i(560, 980, 900, 470),
-	NEST: Rect2i(1460, 1174, 520, 280),
-	EDGE: Rect2i(1980, 1110, 560, 340),
+	GATE: Rect2i(920, 0, 1000, 420),
+	HALL: Rect2i(1400, 420, 760, 560),
+	WELLS: Rect2i(2160, 560, 700, 420),
+	SHRINE: Rect2i(3280, 630, 420, 280),
+	UNDER: Rect2i(900, 1540, 900, 470),
+	HIVE: Rect2i(2960, 1640, 360, 300),
+	NEST: Rect2i(3320, 1734, 520, 280),
+	EDGE: Rect2i(3840, 1670, 560, 340),
 	KILN: Rect2i(0, 500, 480, 480),
-	CLOISTER: Rect2i(0, 980, 560, 470),
-	TEST_ROOM: Rect2i(0, 0, 320, 180), PUZZLE_ROOM: Rect2i(1180, 60, 2010, 324),
-	SMASH_ROOM: Rect2i(1960, 386, 580, 244)}
-const ON_MAP := Rect2i(0, 0, 2540, 1454)         # the part of the world the big map shows
-const TEST_ON_MAP := Rect2i(1300, 330, 320, 180)   # the test room isn't really anywhere
+	CLOISTER: Rect2i(340, 1540, 560, 470),
+	SLUICE: Rect2i(920, 740, 480, 340),
+	CISTERN: Rect2i(480, 740, 440, 340),
+	FLUE: Rect2i(480, 500, 920, 240),
+	BREACH: Rect2i(2860, 590, 420, 280),
+	AQUEDUCT: Rect2i(1400, 980, 500, 260),
+	PIPES: Rect2i(1160, 1240, 500, 300),
+	FALLS: Rect2i(1800, 1600, 500, 350),
+	SPIRE: Rect2i(2300, 1600, 660, 350),
+	CROFT: Rect2i(1900, 980, 480, 260),
+	ROOTS: Rect2i(1660, 1240, 440, 300),
+	TEST_ROOM: Rect2i(0, 0, 320, 180), PUZZLE_ROOM: Rect2i(1980, 60, 2010, 324),
+	SMASH_ROOM: Rect2i(2960, 340, 580, 244)}
+const ON_MAP := Rect2i(0, 0, 4400, 2014)         # the part of the world the big map shows
+const TEST_ON_MAP := Rect2i(2500, 380, 320, 180)   # the test room isn't really anywhere
 const NAMES := {GATE: "The Gate", HALL: "The Hall of Hands", WELLS: "The Wells", SHRINE: "The Shrine",
 	UNDER: "The Undergrowth", NEST: "The Nest", EDGE: "The Edge", KILN: "The Kiln", CLOISTER: "The Cloister", TEST_ROOM: "Glass Room", PUZZLE_ROOM: "Portal Puzzles",
-	SMASH_ROOM: "Charged Launch"}
+	SMASH_ROOM: "Charged Launch", SLUICE: "The Sluice", CISTERN: "The Cistern", FLUE: "The Flue", BREACH: "The Breach",
+	AQUEDUCT: "The Aqueduct", PIPES: "The Pipes", FALLS: "The Falls", SPIRE: "The Spire",
+	CROFT: "The Undercroft", ROOTS: "The Roots", HIVE: "The Hive"}
 const TEST_POS := Vector2i(52, 106)
 # Where teleporting drops you in each one.
 const ARRIVE := {GATE: START_POS, HALL: Vector2i(214, 300), WELLS: Vector2i(8, 340), SHRINE: Vector2i(10, 104),
 	UNDER: Vector2i(296, 100), NEST: Vector2i(4, 114), EDGE: Vector2i(8, 154), KILN: Vector2i(464, 406), CLOISTER: Vector2i(540, 316), TEST_ROOM: TEST_POS,
-	PUZZLE_ROOM: Vector2i(30, 156), SMASH_ROOM: Vector2i(92, 156)}
+	PUZZLE_ROOM: Vector2i(30, 156), SMASH_ROOM: Vector2i(92, 156), SLUICE: Vector2i(460, 166), CISTERN: Vector2i(424, 160), FLUE: Vector2i(10, 166), BREACH: Vector2i(10, 148),
+	AQUEDUCT: Vector2i(380, 196), PIPES: Vector2i(300, 136), FALLS: Vector2i(10, 248), SPIRE: Vector2i(12, 248),
+	CROFT: Vector2i(340, 180), ROOTS: Vector2i(330, 180), HIVE: Vector2i(8, 208)}
 # The rest spots: how far across the room, and the floor they stand on.
 const RESTS := {HALL: Vector2i(303, 464), WELLS: Vector2i(628, 360), SHRINE: Vector2i(46, 122),
-	UNDER: Vector2i(236, 200)}
+	UNDER: Vector2i(236, 200), SPIRE: Vector2i(570, 262)}
 # What you must have found to get to each one.
 const NEEDS := {WELLS: ["can_charge"], SHRINE: ["can_charge"], UNDER: ["can_charge", "has_sticky"],
-	CLOISTER: ["can_charge", "has_sticky"], NEST: ["can_charge", "has_sticky", "can_step"], EDGE: ["can_charge", "has_sticky", "can_step"]}
+	CLOISTER: ["can_charge", "has_sticky"], NEST: ["can_charge", "has_sticky", "can_step"], EDGE: ["can_charge", "has_sticky", "can_step"],
+	FLUE: ["can_charge"], BREACH: ["can_charge"], AQUEDUCT: ["can_charge", "has_sticky"], PIPES: ["can_charge", "has_sticky"],
+	FALLS: ["can_charge", "has_sticky", "can_step"], SPIRE: ["can_charge", "has_sticky", "can_step"],
+	HIVE: ["can_charge", "has_sticky", "can_step"], CROFT: ["can_charge", "has_sticky"], ROOTS: ["can_charge", "has_sticky"]}
 
 var w  # the world, which owns the cells
+var wings
 
 func _init(world) -> void:
 	w = world
+	wings = Wings.new(self)
 
 func start() -> Vector2i:
 	return START_POS
@@ -98,7 +133,7 @@ func room_at(spot: Vector2i) -> Vector2i:
 # walk through, sand and water can't), doors, creatures and so on.
 func build(room: Vector2i) -> Dictionary:
 	var info := {"veils": [], "doors": [], "pickup": Rect2i(), "gift": "has_sticky", "gem": Rect2i(),
-		"birds": [], "bugs": [], "critters": [], "cracks": [], "plugs": [], "shards": [], "ledges": [], "boss": null, "beams": [],
+		"birds": [], "bugs": [], "critters": [], "cracks": [], "plugs": [], "mends": [], "shards": [], "ledges": [], "boss": null, "beams": [],
 		"size": place(room).size,
 		"sights": [],     # where the camera looks up if you stand still: the area, and what to look at
 		"skies": [],      # edges of the room that look open, not like stone
@@ -119,6 +154,17 @@ func build(room: Vector2i) -> Dictionary:
 		EDGE: build_edge(info)
 		KILN: build_kiln(info)
 		CLOISTER: build_cloister(info)
+		SLUICE: wings.build_sluice(info)
+		CISTERN: wings.build_cistern(info)
+		FLUE: wings.build_flue(info)
+		BREACH: wings.build_breach(info)
+		AQUEDUCT: wings.build_aqueduct(info)
+		PIPES: wings.build_pipes(info)
+		FALLS: wings.build_falls(info)
+		SPIRE: wings.build_spire(info)
+		CROFT: wings.build_croft(info)
+		ROOTS: wings.build_roots(info)
+		HIVE: wings.build_hive(info)
 		NEST:
 			walls()
 			build_nest(info)
@@ -241,6 +287,11 @@ func add_plug(info: Dictionary, wall: Rect2i) -> void:
 	w.fill(wall.position.x, wall.position.y, wall.size.x, wall.size.y, ROCK)
 	info.plugs.append({"wall": wall, "broken": false})
 
+# Living stone: it grows back too fast for anything but you, launched. (See mend.gd.)
+const Mend := preload("res://mend.gd")
+func add_mend(info: Dictionary, wall: Rect2i, inside := Rect2i()) -> void:
+	info.mends.append(Mend.new(w, wall, inside))
+
 # Loose sand in soft waves. It's all real, so you can suck up every bit.
 func dunes(left: int, right: int, ground: int, high: float) -> void:
 	for x in range(left, right):
@@ -277,6 +328,9 @@ func build_gate(info: Dictionary) -> void:
 	slab(330, 318, 74, 14, ROCK, 1.5)
 	w.fill(456, 230, 38, 10, STONE)
 	info.shards.append({"at": Vector2(475, 220), "taken": false})
+	# Over the doors, higher than anything you can throw at the ground will take you.
+	w.fill(692, 98, 36, 8, STONE)
+	info.shards.append({"at": Vector2(710, 88), "taken": false})
 	info.sights = [[Rect2i(500, 200, 400, 200), Vector2(710, 180)], [Rect2i(60, 200, 160, 140), Vector2(330, 200)]]
 	# Cliffs shut the place in.
 	slab(934, 40, 70, 330, STONE, 9.0, 30.0)
@@ -338,13 +392,17 @@ func build_hall(info: Dictionary) -> void:
 	# West: the way to the kiln.
 	w.fill(0, 460, 24, 40, EMPTY)
 	open_left(info, 460, 500)
+	# And higher up, where you come back from it.
+	w.fill(0, 220, 24, 40, EMPTY)
+	open_left(info, 220, 260)
 	# Secret: a light in a stone, round a corner. Only something alive can get in there.
 	w.fill(458, 498, 112, 2, EMPTY)
 	w.fill(458, 500, 112, 10, STONE)
 	w.fill(512, 470, 44, 30, STONE)
 	w.fill(512, 487, 32, 13, EMPTY)
 	w.fill(529, 474, 15, 13, EMPTY)
-	info.cracks.append({"wall": Rect2i(532, 474, 9, 7), "broken": false, "orb": true})
+	info.cracks.append({"wall": Rect2i(532, 474, 9, 7), "broken": false, "orb": true, "zone": Rect2i(526, 475, 23, 25), "lure": true,
+		"path": [Vector2(536, 480), Vector2(536, 494), Vector2(492, 494)]})
 	w.fill(532, 474, 9, 7, STONE)
 	w.fill(464, 508, 92, 38, EMPTY)
 	info.ledges.append(Rect2i(464, 523, 30, 2))
@@ -358,8 +416,32 @@ func build_hall(info: Dictionary) -> void:
 	info.ledges.append(Rect2i(592, 474, 26, 2))
 	info.doors.append({"door": Rect2i(), "cup": Rect2i(691, 452, 24, 5), "kind": WATER, "need": 0, "open": 0, "tide": true, "last": -9999,
 		"wire": [Vector2(703, 458), Vector2(757, 458)]})
+	# A hatch in the floor. It only opens from below: the short way back from under everything.
+	w.fill(560, 460, 44, 40, EMPTY)
+	w.fill(602, 494, 3, 6, STONE)
+	w.fill(562, 500, 28, 60, EMPTY)
+	open_down(info, 562, 590)
+	info.ledges.pop_back()
+	info.ledges.append(Rect2i(562, 500, 28, 2))
+	info.ledges.append(Rect2i(562, 527, 28, 2))
+	info.ledges.append(Rect2i(562, 552, 28, 2))
+	w.fill(562, 502, 28, 10, STONE)
+	info.doors.append({"door": Rect2i(562, 502, 28, 10), "cup": Rect2i(), "kind": AETHER, "need": 0, "open": 0,
+		"plate": Rect2i(562, 513, 28, 14), "wire": [Vector2(592, 512), Vector2(592, 526)]})
+	# The map, just past the fire.
+	info.pickup = Rect2i(350, 482, 12, 18)
+	info.gift = "has_map"
+	# A cage on ropes. You fall right past it, and can't get at what's in it.
+	w.fill(146, 300, 56, 40, STONE)
+	w.fill(146, 306, 50, 28, EMPTY)
+	w.fill(146, 319, 4, 2, STONE)
+	info.ropes = [Rect2i(149, 97, 1, 203), Rect2i(198, 60, 1, 240)]
+	info.shards.append({"at": Vector2(176, 322), "taken": false})
 	info.birds.append(Beetle.new(w, Vector2(610, 190)))
 	info.birds.append(Beetle.new(w, Vector2(38, 440)))
+	# This one wants to get at the light in the stone, and can't work out the corner.
+	info.birds.append(Beetle.new(w, Vector2(520, 456), Rect2(424, 390, 150, 112)))
+	info.hives = [{"area": Rect2(424, 390, 170, 112), "at": Vector2(520, 456), "crack": 0}]
 	for k in 5:
 		info.critters.append(Critter.new(w, Critter.MOTH, Vector2(430 + k * 9, 430)))
 	for x: int in [500, 530, 660]:
@@ -438,6 +520,21 @@ func build_wells(info: Dictionary) -> void:
 	info.doors.append({"door": Rect2i(22, 360, 24, 8), "cup": Rect2i(), "kind": WATER, "need": 0, "open": 0, "moon": HALL, "locked": false, "on": false,
 		"wire": [Vector2(4, 362), Vector2(22, 362)]})
 	info.shards.append({"at": Vector2(74, 404), "taken": false})
+	# A gate in the floor, and what it wants is out over the lake. It only stays open while
+	# water runs in, and nobody can run that fast.
+	w.fill(164, 360, 24, 60, EMPTY)
+	open_down(info, 164, 188)
+	info.ledges.pop_back()
+	info.ledges.append(Rect2i(164, 386, 24, 2))
+	info.ledges.append(Rect2i(164, 412, 24, 2))
+	w.fill(470, 300, 36, 14, STONE)
+	w.fill(473, 300, 30, 10, EMPTY)
+	w.fill(470, 256, 36, 6, STONE)
+	info.ropes = [Rect2i(471, 72, 1, 228), Rect2i(504, 72, 1, 228)]
+	add_gate(info, Rect2i(164, 360, 24, 10), Rect2i(473, 300, 30, 10))
+	info.doors.back().latch = Rect2i(164, 372, 24, 14)
+	info.sights.append([Rect2i(290, 320, 44, 40), Vector2(440, 290)])
+	info.doors.back().wire = [Vector2(472, 70), Vector2(472, 50), Vector2(176, 50), Vector2(176, 360)]
 	info.birds.append(Beetle.new(w, Vector2(400, 150)))
 	for k in 4:
 		info.critters.append(Critter.new(w, Critter.MOTH, Vector2(200 + k * 8, 330)))
@@ -527,6 +624,7 @@ func build_under(info: Dictionary) -> void:
 	open_left(info, 292, 330)
 	# East: bars in front of the way on. A portal fits through. You don't.
 	# Once you've been through, they're gone for good.
+	w.fill(850, 60, 46, 190, STONE)   # and no way over the top
 	for y in range(262, 310, 15):
 		w.fill(858, y, 4, 2, STONE)
 	info.bars = {"door": Rect2i(858, 250, 4, 72), "cup": Rect2i(), "kind": AETHER, "need": 0, "open": 0, "plate": Rect2i(866, 290, 28, 32), "bars": true}
@@ -555,6 +653,11 @@ func build_under(info: Dictionary) -> void:
 	w.fill(224, 296, 10, 34, STONE)
 	info.shards.append({"at": Vector2(318, 320), "taken": false})
 	info.doors.append(info.bars)
+	# Up through the roof by the drowned towers: the roots, and the short way home.
+	w.fill(792, 1, 28, 130, EMPTY)
+	open_up(info, 792, 820)
+	for y in range(10, 305, 29):
+		info.ledges.append(Rect2i(792, y, 22, 2))
 	info.watcher = Watcher.new(w, [Vector3(418, 170, 0.3), Vector3(110, 264, -0.4), Vector3(520, 196, 0.0), Vector3(668, 222, 0.5), Vector3(806, 262, -0.3), Vector3(748, 268, 0.2)])
 	for spot: Vector2 in [Vector2(480, 200), Vector2(560, 236), Vector2(640, 180), Vector2(740, 230), Vector2(120, 240)]:
 		info.critters.append(Critter.new(w, Critter.JELLY, spot))
@@ -583,6 +686,13 @@ func build_kiln(info: Dictionary) -> void:
 	info.ledges.append(Rect2i(284, 368, 30, 2))
 	info.ledges.append(Rect2i(118, 394, 30, 2))
 	info.ledges.append(Rect2i(124, 367, 26, 2))
+	# Too high, until you can throw yourself up there: the way back over everything.
+	w.fill(460, 140, 20, 40, EMPTY)
+	open_right(info, 140, 180)
+	info.ledges.append(Rect2i(284, 258, 36, 2))
+	info.ledges.append(Rect2i(334, 230, 32, 2))
+	info.ledges.append(Rect2i(380, 203, 32, 2))
+	info.ledges.append(Rect2i(424, 180, 38, 2))
 	# The bowl over the pit on the far side. You can pour into it from the roof of the kiln.
 	w.fill(62, 354, 44, 16, STONE)
 	w.fill(66, 354, 36, 11, EMPTY)
@@ -618,6 +728,7 @@ func build_cloister(info: Dictionary) -> void:
 	w.fill(300, 384, 6, 56, EMPTY)
 	for y in range(396, 440, 15):
 		w.fill(300, y, 6, 2, STONE)
+	info.grates = [Rect2i(300, 384, 6, 56)]
 	# The long hall, and a chimney with soft rock in it.
 	w.fill(20, 300, 280, 140, EMPTY)
 	w.fill(86, 130, 46, 170, EMPTY)
@@ -677,13 +788,16 @@ func build_nest(info: Dictionary) -> void:
 	w.fill(472, 128, 44, 144, STONE)
 	w.fill(48, 148, 424, 124, SAND)
 	carve_cave()
+	# Old beams in the roof: flat, so a portal sticks to them.
+	for beam: Vector2i in [Vector2i(64, 38), Vector2i(124, 26), Vector2i(180, 26), Vector2i(326, 26), Vector2i(370, 28), Vector2i(432, 34)]:
+		w.fill(beam.x, 4, 26, beam.y - 4, STONE)
 	info.ledges.append(Rect2i(100, 117, 46, 2))
 	info.ledges.append(Rect2i(374, 117, 46, 2))
 	info.ledges.append(Rect2i(168, 88, 42, 2))
 	info.ledges.append(Rect2i(310, 88, 42, 2))
 	# Water, for bogging her down: a pool in the far bank and a hanging basin.
 	# Both slowly fill up again.
-	w.fill(482, 128, 24, 10, WATER)
+	w.fill(490, 128, 16, 10, WATER)
 	w.fill(238, 62, 44, 13, STONE)
 	w.fill(241, 62, 38, 10, WATER)
 	info.ropes = [Rect2i(239, 14, 1, 48), Rect2i(280, 14, 1, 48)]

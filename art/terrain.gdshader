@@ -119,6 +119,36 @@ void fragment() {
 			light += lamplight(vec2(c), normal, 0.35) * 0.80;
 			vec3 color = rock * light;
 			color = mix(color, inside_color.rgb * (0.62 + 0.16 * float(tone)) * ((seam_x || seam_y) && !worn ? 0.78 : 1.0), smoothstep(0.05, 0.85, inside) * (soft ? 0.55 : 1.0));
+			// Deep in it lie big old blocks, or beds of stone with things caught in them.
+			if (inside > 0.55 && !soft) {
+				float deep = smoothstep(0.55, 1.0, inside);
+				vec2 big = worn ? vec2(0.0) : vec2(floor((w.x + mod(floor(w.y / 28.0), 2.0) * 31.0) / 62.0), floor(w.y / 28.0));
+				float shade = worn ? floor(blobs(vec2(w.x * 0.022, (w.y + sway * 1.6) * 0.085)) * 5.0) / 5.0 : hash(big + 3.0);
+				color += stones[1].rgb * day * 0.17 * (shade - 0.30) * deep;
+				if (worn) {
+					// Pebbles, bones and shells.
+					vec2 cell = floor(w / 17.0);
+					vec2 at = mod(w, 17.0) - vec2(5.0 + 7.0 * hash(cell), 5.0 + 7.0 * hash(cell + 9.0));
+					float kind = hash(cell + 21.0), far = length(at * vec2(1.0, 1.5));
+					float r = 2.0 + 3.0 * hash(cell + 33.0);
+					if (kind > 0.80 && far < r) color += stones[2].rgb * day * (at.y < -r * 0.25 ? 0.24 : 0.11) * deep;
+					else if (kind < 0.05 && far < 5.5 && mod(far + atan(at.y, at.x) * 0.48, 2.6) < 1.1) color += stones[3].rgb * day * 0.20 * deep;
+				} else if (hash(big + 11.0) > 0.93) {
+					// Now and then a block has their sign on it.
+					vec2 at = vec2(mod(w.x + mod(floor(w.y / 28.0), 2.0) * 31.0, 62.0) - 31.0, mod(w.y, 28.0) - 14.0);
+					float r = length(at);
+					if (abs(r - 8.0) < 0.8 || abs(r - 4.5) < 0.7 || r < 1.2) color += stones[2].rgb * day * 0.22 * deep;
+				}
+			}
+			// Built floors have a lip of paving, and built ceilings a row of teeth.
+			if (!worn && !soft && up >= 2 && up <= 5 && min(left, right) > 1) {
+				bool joint = mod(w.x + hash(vec2(floor(w.y / 40.0), 2.0)) * 30.0, 16.0) < 1.0;
+				if (up <= 4) color = mix(color, stones[2].rgb * light * (up == 2 ? 0.95 : 0.74), joint ? 0.0 : 0.55);
+				else color *= 0.50;
+			} else if (!worn && !soft && down >= 1 && down <= 4 && up > 6 && min(left, right) > 2) {
+				if (down == 4) color *= 0.55;
+				else if (mod(w.x, 6.0) < 3.0) color = mix(color, stones[1].rgb * light, 0.55);
+			}
 			if (up == 1) color = mix(color, sunlit.rgb * day, 0.80);
 			else if (right == 1) color = mix(color, sunlit.rgb * day, 0.42);
 			else if (left == 1 || down == 1) color *= 0.72;

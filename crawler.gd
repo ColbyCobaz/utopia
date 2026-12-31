@@ -2,7 +2,8 @@
 # feet right above it. Then the sand starts to hiss, a ridge comes toward you, and it
 # leaps. It swims faster than you run, but wet sand holds it, and it can't get through
 # stone, so stand on some. Off the sand it's slower, and it climbs walls.
-# It eats whatever it catches, not just you. The babies only want to be left alone.
+# It eats whatever it catches, not just you. The young ones are half as long, and you can
+# just outrun them. The babies only want to be left alone.
 extends RefCounted
 
 enum { SLEEP, WOKEN, HUNT, LEAP, HOME }
@@ -25,6 +26,7 @@ const EYE := Color("ffb040")
 
 var world
 var baby := false
+var swim := SWIM
 var state := SLEEP
 var time := 0.0
 var life := 0.0
@@ -41,7 +43,7 @@ var flash := 0.0
 var size := 4.0
 var step_size := SPACING
 
-func _init(the_world, at: Vector2, is_baby := false) -> void:
+func _init(the_world, at: Vector2, is_baby := false, is_young := false) -> void:
 	world = the_world
 	baby = is_baby
 	head = at
@@ -50,7 +52,12 @@ func _init(the_world, at: Vector2, is_baby := false) -> void:
 	if baby:
 		size = 2.0
 		step_size = 3.0
-	for k in (7 if baby else LENGTH):
+	elif is_young:
+		size = 3.0
+		step_size = 4.0
+		swim = 84.0
+		lives = 2
+	for k in (7 if baby else 13 if is_young else LENGTH):
 		# Curled up.
 		body.append(at + Vector2(cos(k * 0.5), sin(k * 0.5) * 0.5) * (step_size * 1.2 + k * step_size * 0.18))
 
@@ -110,7 +117,7 @@ func update(dt: float) -> void:
 			if baby or hunting <= 0.0:
 				enter(HOME)
 			target = prey.at if prey != null else world.mouth()
-			travel(dt, SWIM)
+			travel(dt, swim)
 			leap_if_close()
 		LEAP:
 			vel.y += 420.0 * dt
@@ -122,7 +129,7 @@ func update(dt: float) -> void:
 				enter(HUNT)
 		HOME:
 			target = home
-			travel(dt, SWIM * 0.6)
+			travel(dt, swim * 0.6)
 			if head.distance_to(home) < 6.0 or time > 7.0:
 				if in_sand(head):
 					home = head
